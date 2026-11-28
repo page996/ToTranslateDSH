@@ -1,0 +1,108 @@
+# 论文 PDF 翻译
+
+[English](README.md) | 简体中文
+
+面向 DeepSeek Harness 的论文 PDF 翻译、素材库与双语阅读工作台插件：公式感知提取、联网校验术语、
+LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的关系图与证据树。
+
+在插件的「模型」页配置翻译模型与随笔助手模型、推理强度、批处理、上下文预算和各服务商 API Key；
+翻译与随笔回合会把论文文本发送给你选择的模型路由。
+
+论文文件、随笔与产物只保存在插件工作区内，外部网络访问仅限术语联网校验和用户主动发起的论文下载。
+Windows 已完整验证；macOS / Linux 的真实 DSH 运行尚未验证（平台分支有单元测试、mock 测试在 CI 上
+运行）；扫描版/纯图片 PDF 需要 OCR，暂不支持。
+
+仓库：<https://github.com/page996/ToTranslateDSH> · 许可证：MIT · 需要 DSH >= 0.2.2-rc.5。
+
+## 安装
+
+当前版本：**1.11.0**。
+
+```bash
+dsh plugin --profile <name> add @page996/dsh-paper-translator
+```
+
+包发布在 `@page996` scope 下，完整包名为 `@page996/dsh-paper-translator`。无 scope 的 npm 名
+`dsh-paper-translator` 已被其他作者占用，因此以带 scope 的包名为准，未来可能改名。
+
+## 60 秒快速开始
+
+1. 重载 DSH，打开插件页面，切换到侧边栏的**环境**标签页。依赖自检会自动运行，在页面里安装缺失的
+   Python / PyMuPDF 依赖（Chromium 内核浏览器可选，但输出 PDF 需要它）。
+2. 可选：打开**模型**页，选择翻译模型、推理强度、批处理/并发、随笔上下文预算并填写 API Key。
+   模型字段留空表示“跟随 DSH 默认”。
+3. 在**素材库**上传论文 PDF，单击文档打开页内阅读器，选择目标语言并开始翻译。
+4. 在**任务与队列**里跟踪进度；完成后在控制台阅读器或可选的工作台窗口中阅读左右对照译文。
+
+## 功能要点
+
+- **公式感知提取** — 用 PyMuPDF 按阅读顺序提取文本层，依据数学字体/几何信息识别行间公式，并为每个
+  文本块记录版式样式，用于还原文档结构。
+  [详情](docs/DETAIL.zh.md#formula-aware-extraction)
+- **联网校验术语** — 每个关键词恰好一次 `web.search` 查询，术语数量由模型决定，词表包含术语 /
+  译名 / 领域 / 释义 / 用法 / 来源六列。
+  [详情](docs/DETAIL.zh.md#web-verified-terminology)
+- **带完整性审计的翻译** — 分块翻译并用占位符保护公式、引用、数字和 URL，翻译后再做一轮审计，避免
+  内容被悄悄丢失。
+  [详情](docs/DETAIL.zh.md#translation-with-integrity-audit)
+- **公式修复与质量门禁** — 行内公式修复、基于页面裁图的视觉行间公式重建（带确定性回退），以及确定性
+  检查 + 视觉页面检查的质量门禁。
+  [详情](docs/DETAIL.zh.md#equation-repair-and-quality-gate)
+- **LaTeX 渲染与 PDF** — 生成自包含的打印 HTML（内含任务本地 KaTeX 与原图裁切），由无头 Chromium
+  打印成 `translated.pdf`，同时产出 HTML、Markdown 与审计元数据。
+  [详情](docs/DETAIL.zh.md#latex-rendering-and-pdf)
+- **素材库与文档工作区** — 支持多级文件夹、PDF/Word 上传；每篇文档都有独立工作区保存文件与完整产物，
+  文件 API 对插件自管目录使用一次性审批。
+  [详情](docs/DETAIL.zh.md#material-library-and-document-workspace)
+- **连续双语阅读器** — 宿主生成 ReaderModelV2，渲染为左右两栏各自滚动的论文页面，还原标题层级、字号、
+  缩进、列表、图与表。
+  [详情](docs/DETAIL.zh.md#continuous-bilingual-reader)
+- **文档级随笔** — 每个随笔节点都是一个真实的 DSH 会话，带受限的原文访问、多文件附件、可点击的引用
+  标记和回合后的标题刷新。
+  [详情](docs/DETAIL.zh.md#document-scoped-notes)
+- **文档关系图与证据树** — 宿主权威的随笔关系图（软删除墓碑 + 只追加变更日志），以及全文档共享的
+  内容寻址证据树。
+  [详情](docs/DETAIL.zh.md#document-graph-and-evidence-tree)
+- **模型设置与 API Key** — 在同一个**模型**页配置翻译模型与随笔助手模型、推理强度、批处理、上下文
+  预算和各服务商 API Key。
+  [详情](docs/DETAIL.zh.md#model-settings-and-api-keys)
+
+## 模型配置
+
+侧边栏的**模型**页配置翻译模型（服务商、模型、推理强度、分阶段覆盖、批处理字符数/块数、并发数）与
+随笔助手模型（服务商、模型、推理强度、四项上下文预算、回合超时），以及各服务商的 **API Key**。
+
+- 设置保存在插件数据目录（`<workspace>/.dsh-paper-translator/model-config.json`），无需重载插件即可
+  生效；模型字段留空时继续跟随 DSH 默认路由。
+- API Key 写入 DSH 凭据服务，不写日志、不回显到浏览器；若某个服务商没有声明的凭据引用，需要先在
+  DSH 的模型设置里配置它。
+- 该面板需要插件 **1.11.0**；在旧 Host 上会显示可读的“未启用”降级状态。
+- 本版本没有连通性测试按钮：配置好的路由会在第一次真实翻译或随笔回合中被使用。完整字段与校验规则见
+  [DETAIL → 模型设置与 API Key](docs/DETAIL.zh.md#model-settings-and-api-keys)。
+
+## 平台支持
+
+| 平台 | 状态 | 证据 |
+|---|---|---|
+| Windows | **已验证** | 在维护者机器上跑通完整链路：DSH host、Python/PyMuPDF 提取、无头 Chrome 输出 PDF。 |
+| macOS | **CI 测试（mocked 层）** | 平台分支有单元测试，mock 测试在 CI 的 `macos-latest` 上运行。真实 DSH + PyMuPDF + Chrome **尚未验证**。 |
+| Linux | **CI 测试（mocked 层）** | 与 macOS 相同，在 CI 的 `ubuntu-latest` 上运行。真实 DSH + PyMuPDF + Chrome **尚未验证**。 |
+
+插件依赖本机 Python 3.8+（推荐 3.10+）与 Chromium 内核浏览器来输出 PDF（没有浏览器时只产出 HTML 与
+Markdown）。插件自建虚拟环境中，Windows 的解释器路径是 `Scripts\python.exe`，macOS/Linux 是
+`bin/python`。探测顺序、常见安装位置与如何提供 macOS/Linux 证据见
+[docs/PLATFORMS.md](docs/PLATFORMS.md)。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/DETAIL.zh.md](docs/DETAIL.zh.md) | 完整参考：功能、架构、HTTP API、配置、数据目录、契约边界与已知限制。 |
+| [docs/PLATFORMS.md](docs/PLATFORMS.md) | 平台支持矩阵、解释器/浏览器探测、证据层级与排查。 |
+| [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | 环境自检、依赖清单、安装目标、镜像源与覆盖项。 |
+| [docs/README.md](docs/README.md) | 随包发布的文档索引。 |
+| [README.md](README.md) | English landing page（英文入口页）。 |
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。源码与问题反馈：<https://github.com/page996/ToTranslateDSH>。

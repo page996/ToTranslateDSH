@@ -18,7 +18,9 @@ window.__ModuleLoader__.load({
     const SIDEBAR_TAB_KEY = 'pt.sidebar.tab';
     const SIDEBAR_WIDTH_KEY = 'pt.sidebar.width';
     const SYNC_CHANNEL = 'paper-translator';
-    const SIDEBAR_TABS = ['library', 'translate', 'jobs', 'skills', 'env'];
+    // PT-16 §4.4: `models` sits between the task surfaces (library/translate/
+    // jobs) and the configuration surfaces (skills/env).
+    const SIDEBAR_TABS = ['library', 'translate', 'jobs', 'models', 'skills', 'env'];
 
     function isDesktopShell() {
       try {
@@ -418,6 +420,39 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
 .pt-env-log{max-height:180px;overflow:auto;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 8px;font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-all;margin:0}
 .pt-env-banner{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary);background:transparent;border-radius:999px;padding:3px 9px;font-size:11.5px;cursor:pointer}
 .pt-env-banner:hover{background:var(--dsw-alias-bg-layer-2)}
+/* ---- PT-16 §4.4: model settings panel (translation / notes / API keys) ---- */
+.pt-models{display:flex;flex-direction:column;gap:10px;padding:2px}
+.pt-models-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pt-models-title{font-weight:650;font-size:13px;display:flex;align-items:center;gap:5px;min-width:0}
+.pt-models-sub{font-size:11.5px;color:var(--dsw-alias-label-secondary);line-height:1.5}
+.pt-models-section{display:flex;flex-direction:column;gap:7px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:9px 10px;background:var(--dsw-alias-bg-layer-1)}
+.pt-models-section h4{margin:0;font-size:12.5px;font-weight:650;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.pt-models-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.pt-models-item{display:grid;gap:3px;min-width:0}
+.pt-models-item > span,.pt-models-item > label{font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt-models-item select,.pt-models-item input{width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:5px 7px;font:inherit;font-size:12px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+.pt-models-item select:focus,.pt-models-item input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
+.pt-models-item input[type=number]{font-variant-numeric:tabular-nums}
+.pt-models-hint{font-size:10.5px;color:var(--dsw-alias-label-secondary);line-height:1.5;overflow-wrap:anywhere}
+.pt-models-hint.warn{color:var(--dsw-alias-state-warn-primary)}
+.pt-models-subhead{font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-secondary);margin-top:2px}
+.pt-models-muted{font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.5}
+.pt-models-badge{display:inline-flex;align-items:center;border-radius:999px;padding:1px 7px;font-size:10.5px;border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);white-space:nowrap;font-weight:500}
+.pt-models-badge.ok{color:var(--dsw-alias-state-success-primary);border-color:currentColor}
+.pt-models-badge.warn{color:var(--dsw-alias-state-warn-primary);border-color:currentColor}
+.pt-models-badge.err{color:var(--dsw-alias-state-error-primary);border-color:currentColor}
+.pt-models-badge.muted{color:var(--dsw-alias-label-secondary)}
+.pt-models-badge.dirty{color:var(--dsw-alias-state-warn-primary);border-color:currentColor}
+.pt-models-error{border:1px solid var(--dsw-alias-state-error-primary);border-radius:8px;padding:7px 9px;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-bg-layer-1);overflow-wrap:anywhere}
+.pt-models-errors{margin:4px 0 0;padding-left:17px;display:flex;flex-direction:column;gap:2px}
+.pt-models-notice{border:1px solid var(--dsw-alias-state-success-primary);border-radius:8px;padding:7px 9px;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-bg-layer-1)}
+.pt-models-actions{display:flex;gap:6px;flex-wrap:wrap}
+.pt-models-stage{display:flex;flex-direction:column;gap:6px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:7px}
+.pt-models-stage-toggle{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:11.5px;padding:0;cursor:pointer;text-align:left}
+.pt-models-stage-toggle:hover{text-decoration:underline}
+.pt-models-key-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pt-models-key-row input{flex:1 1 150px;min-width:0;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:5px 7px;font:inherit;font-size:12px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+.pt-models-key-row input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
 @media (max-width:1200px){
   .pt-brand-sub{display:none}
   .pt-topbar{gap:8px}
@@ -1119,6 +1154,147 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       if (DICT[key]) Object.assign(DICT[key], ENV_DICT[key]);
     }
 
+    /*
+     * PT-16 §4.4 model settings dictionary. Kept in one place (same convention
+     * as ENV_DICT) and merged into DICT right below so `t()` resolves the keys
+     * in both languages. `tools/test_models_ui.mjs` asserts ZH/EN key parity.
+     */
+    const MODELS_DICT = {
+      'zh-CN': {
+        models: '模型',
+        modelsTitle: '模型配置',
+        modelsSub: '翻译与随笔助手使用的模型、推理强度、批处理、上下文预算与 API Key；保存在插件数据目录。',
+        modelsTranslation: '翻译模型',
+        modelsNotes: '随笔助手模型',
+        modelsApiKeys: 'API Key',
+        modelsProvider: '服务商',
+        modelsModel: '模型',
+        modelsReasoning: '推理强度',
+        modelsDefault: '默认',
+        modelsFollowDsh: '跟随 DSH 默认',
+        modelsProviderHint: '留空表示跟随 DSH 默认路由。',
+        modelsStage: '阶段推理覆盖',
+        modelsStageHint: '留空表示跟随插件或阶段默认；只作用于翻译链路。',
+        modelsStageGlossary: '术语表',
+        modelsStageTranslate: '正文翻译',
+        modelsStageEquation: '公式处理',
+        modelsStageQa: '质量检查',
+        modelsBatchChars: '批处理字符数',
+        modelsBatchBlocks: '批块数',
+        modelsConcurrency: '并发数',
+        modelsRange: '范围 {min}–{max}',
+        modelsNotesHint: '随笔助手模型的选择会同时更新 DSH 默认模型，其他会话也会使用该默认值。',
+        modelsContext: '上下文预算（UTF-8 字节）',
+        modelsContextHint: '0 表示该块不注入上下文；预算每轮对话生效，无需重启。',
+        modelsContextGraph: '知识图谱',
+        modelsContextEdge: '图谱边',
+        modelsContextArticle: '文章正文',
+        modelsContextAttachments: '附件',
+        modelsTurnTimeout: '回合超时（分钟）',
+        modelsKeyProvider: '服务商',
+        modelsKeySelectProvider: '选择服务商',
+        modelsKeyPlaceholder: '输入新的 API Key（保存后不再回显）',
+        modelsKeySave: '保存 Key',
+        modelsKeyClear: '清除 Key',
+        modelsKeyStatus: '状态',
+        modelsKeyConfigured: '已配置',
+        modelsKeyMissing: '未配置',
+        modelsKeyReadOnly: '已配置（只读）',
+        modelsKeyNoKeyNeeded: '无需 Key',
+        modelsKeyUnavailable: '不可写',
+        modelsKeyUnknown: '状态未知',
+        modelsKeySource: '来源：{source}',
+        modelsKeyRef: '凭据引用：{ref}',
+        modelsKeyAccountHint: '该服务商使用 DSH 账户凭据，无需 API Key。',
+        modelsKeyNoRef: '该服务商没有可写的凭据引用：请在 DSH 设置中配置该服务商的 API Key。',
+        modelsKeyValueHint: 'Key 只写入 DSH 凭据库，界面不会回显。',
+        modelsKeySaved: 'API Key 已保存。',
+        modelsKeyCleared: 'API Key 已清除。',
+        modelsSave: '保存',
+        modelsReset: '重置默认',
+        modelsRefresh: '刷新目录',
+        modelsDirty: '有未保存的修改',
+        modelsSaved: '模型配置已保存。',
+        modelsResetDone: '已恢复默认模型配置。',
+        modelsLoading: '正在加载模型目录…',
+        modelsUnavailable: '模型配置 API 未启用：Host 可能尚未重启或版本不匹配（需要插件 1.11.0）。',
+        modelsUnavailableHint: '其余功能不受影响；刷新页面或重启 DSH 后再试。',
+        modelsErrorTitle: '操作失败，请修正以下问题：',
+        modelsNoCatalog: '模型目录为空：请点“刷新目录”重试。',
+        modelsEffective: '当前生效',
+        modelsEffectivePlugin: '插件设置',
+        modelsEffectiveDsh: 'DSH 默认',
+      },
+      en: {
+        models: 'Models',
+        modelsTitle: 'Model settings',
+        modelsSub: 'Models, reasoning effort, batching, context budgets and API keys for translation and the notes assistant; stored in the plugin data directory.',
+        modelsTranslation: 'Translation model',
+        modelsNotes: 'Notes assistant model',
+        modelsApiKeys: 'API keys',
+        modelsProvider: 'Provider',
+        modelsModel: 'Model',
+        modelsReasoning: 'Reasoning effort',
+        modelsDefault: 'Default',
+        modelsFollowDsh: 'Follow DSH default',
+        modelsProviderHint: 'Leave empty to follow the DSH default route.',
+        modelsStage: 'Per-stage reasoning overrides',
+        modelsStageHint: 'Empty follows the plugin/stage default; applies to the translation pipeline only.',
+        modelsStageGlossary: 'Glossary',
+        modelsStageTranslate: 'Translation',
+        modelsStageEquation: 'Equations',
+        modelsStageQa: 'Quality check',
+        modelsBatchChars: 'Batch characters',
+        modelsBatchBlocks: 'Blocks per batch',
+        modelsConcurrency: 'Concurrency',
+        modelsRange: 'Range {min}–{max}',
+        modelsNotesHint: 'Choosing a notes model also updates the DSH default model, so other sessions use it too.',
+        modelsContext: 'Context budget (UTF-8 bytes)',
+        modelsContextHint: '0 means that block is not injected; budgets apply from the next turn, no restart needed.',
+        modelsContextGraph: 'Knowledge graph',
+        modelsContextEdge: 'Graph edges',
+        modelsContextArticle: 'Article text',
+        modelsContextAttachments: 'Attachments',
+        modelsTurnTimeout: 'Turn timeout (minutes)',
+        modelsKeyProvider: 'Provider',
+        modelsKeySelectProvider: 'Select a provider',
+        modelsKeyPlaceholder: 'Enter a new API key (never echoed back)',
+        modelsKeySave: 'Save key',
+        modelsKeyClear: 'Clear key',
+        modelsKeyStatus: 'Status',
+        modelsKeyConfigured: 'Configured',
+        modelsKeyMissing: 'Not configured',
+        modelsKeyReadOnly: 'Configured (read-only)',
+        modelsKeyNoKeyNeeded: 'No key needed',
+        modelsKeyUnavailable: 'Not writable',
+        modelsKeyUnknown: 'Unknown',
+        modelsKeySource: 'Source: {source}',
+        modelsKeyRef: 'Credential ref: {ref}',
+        modelsKeyAccountHint: 'This provider uses the DSH account credential; no API key is needed.',
+        modelsKeyNoRef: 'This provider has no writable credential ref: configure its API key in DSH settings.',
+        modelsKeyValueHint: 'The key is written to the DSH credential store only and is never echoed here.',
+        modelsKeySaved: 'API key saved.',
+        modelsKeyCleared: 'API key cleared.',
+        modelsSave: 'Save',
+        modelsReset: 'Reset to defaults',
+        modelsRefresh: 'Refresh catalog',
+        modelsDirty: 'Unsaved changes',
+        modelsSaved: 'Model settings saved.',
+        modelsResetDone: 'Default model settings restored.',
+        modelsLoading: 'Loading model catalog…',
+        modelsUnavailable: 'The model settings API is not available: the host may not have been reloaded yet or its version is older than plugin 1.11.0.',
+        modelsUnavailableHint: 'Everything else keeps working; refresh the page or restart DSH and try again.',
+        modelsErrorTitle: 'The request failed; please fix:',
+        modelsNoCatalog: 'The model catalog is empty: press "Refresh catalog" to retry.',
+        modelsEffective: 'Effective',
+        modelsEffectivePlugin: 'plugin setting',
+        modelsEffectiveDsh: 'DSH default',
+      },
+    };
+    for (const key of Object.keys(MODELS_DICT)) {
+      if (DICT[key]) Object.assign(DICT[key], MODELS_DICT[key]);
+    }
+
     function detectLocale(localeService) {
       try {
         const active = localeService?.getSnapshot?.()?.active ?? localeService?.getLocale?.()?.active;
@@ -1550,6 +1726,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       plug: ['M9 3v5', 'M15 3v5', 'M7 8h10v4a5 5 0 0 1-10 0z', 'M12 17v4'],
       warn: ['M12 4l9 16H3z', 'M12 10v4', 'M12 17h.01'],
       download: ['M12 4v11', 'M7 11l5 5 5-5', 'M5 20h14'],
+      models: ['M4 8h16', 'M9 6v4', 'M4 16h16', 'M15 14v4'],
     };
 
     function UiIcon(props) {
@@ -3574,6 +3751,682 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       );
     }
 
+    /*
+     * PT-16 §4.4: model settings panel helpers.
+     *
+     * The panel is a pure renderer over the host snapshot (`GET /api/models`)
+     * and a local draft; every action is a host HTTP route. Draft values are
+     * strings because they feed controlled <select>/<input> elements;
+     * `modelsDraftToPayload` converts them back to the JSON shape the host
+     * validates. These helpers plus `ModelPanel` are exposed through the
+     * module's `__test__` surface so tools/test_models_ui.mjs can exercise them
+     * offline (no browser, no Host).
+     */
+    const MODELS_GROUPS = ['translation', 'notes'];
+    const MODELS_STAGES = ['glossary', 'translate', 'equation', 'qa'];
+    const MODELS_CONTEXT_KEYS = ['graph', 'edge', 'article', 'attachments'];
+    // Per-stage override values required by §4.4 ("default/off/low/high/max").
+    const MODELS_EFFORTS = ['', 'off', 'low', 'high', 'max'];
+    // Keep in sync with CONTRACT §4.1 defaults (host is authoritative; these
+    // only prefill the form before the first GET /api/models completes).
+    const MODELS_DEFAULTS = {
+      translation: {
+        provider: '', model: '', reasoningEffort: '',
+        batchChars: 6000, batchBlocks: 8, concurrency: 5,
+        stageReasoning: { glossary: '', translate: '', equation: '', qa: '' },
+      },
+      notes: {
+        provider: '', model: '', reasoningEffort: '',
+        context: { graph: 5000, edge: 4000, article: 2200, attachments: 1200 },
+        turnTimeoutMinutes: 10,
+      },
+    };
+    const MODELS_LIMIT_FALLBACK = {
+      batchChars: { min: 1000, max: 20000, step: 100 },
+      batchBlocks: { min: 1, max: 20, step: 1 },
+      concurrency: { min: 1, max: 10, step: 1 },
+      context: { min: 0, max: 100000, step: 100 },
+      turnTimeoutMinutes: { min: 1, max: 60, step: 1 },
+    };
+    const MODELS_API = {
+      root: BASE + 'api/models',
+      reset: BASE + 'api/models/reset',
+      apiKey: BASE + 'api/models/api-key',
+    };
+
+    function modelsText(value) {
+      return value === null || value === undefined ? '' : String(value);
+    }
+
+    function modelsLocalized(value, lang) {
+      if (!value) return '';
+      if (typeof value === 'string') return value;
+      if (typeof value === 'object') {
+        return modelsText(value[lang === 'zh-CN' ? 'zh' : 'en'] || value.en || value.zh);
+      }
+      return '';
+    }
+
+    function modelsNumberText(value, fallback) {
+      // Missing/empty values (and NaN-producing junk) fall back to the default;
+      // an explicit 0 is preserved because 0 is meaningful for context budgets.
+      if (value === null || value === undefined || value === '') return String(fallback);
+      const number = Number(value);
+      return Number.isFinite(number) ? String(number) : String(fallback);
+    }
+
+    /* Invalid numeric text is sent as-is (a string) on purpose: the host owns
+     * range/type validation and reports it through the 400 errors[] list this
+     * panel renders, so the client never silently "fixes" user input. */
+    function modelsNumberPayload(value) {
+      const text = modelsText(value).trim();
+      if (text === '') return 0;
+      const number = Number(text);
+      return Number.isFinite(number) ? number : text;
+    }
+
+    function modelsDraftFromSettings(settings) {
+      const source = settings && typeof settings === 'object' ? settings : {};
+      const translation = source.translation && typeof source.translation === 'object' ? source.translation : {};
+      const notes = source.notes && typeof source.notes === 'object' ? source.notes : {};
+      const defaultsTranslation = MODELS_DEFAULTS.translation;
+      const defaultsNotes = MODELS_DEFAULTS.notes;
+      const stageSource = translation.stageReasoning && typeof translation.stageReasoning === 'object'
+        ? translation.stageReasoning : {};
+      const contextSource = notes.context && typeof notes.context === 'object' ? notes.context : {};
+      const stageReasoning = {};
+      for (const stage of MODELS_STAGES) stageReasoning[stage] = modelsText(stageSource[stage]);
+      const context = {};
+      for (const contextKey of MODELS_CONTEXT_KEYS) {
+        context[contextKey] = modelsNumberText(contextSource[contextKey], defaultsNotes.context[contextKey]);
+      }
+      return {
+        translation: {
+          provider: modelsText(translation.provider),
+          model: modelsText(translation.model),
+          reasoningEffort: modelsText(translation.reasoningEffort),
+          batchChars: modelsNumberText(translation.batchChars, defaultsTranslation.batchChars),
+          batchBlocks: modelsNumberText(translation.batchBlocks, defaultsTranslation.batchBlocks),
+          concurrency: modelsNumberText(translation.concurrency, defaultsTranslation.concurrency),
+          stageReasoning,
+        },
+        notes: {
+          provider: modelsText(notes.provider),
+          model: modelsText(notes.model),
+          reasoningEffort: modelsText(notes.reasoningEffort),
+          context,
+          turnTimeoutMinutes: modelsNumberText(notes.turnTimeoutMinutes, defaultsNotes.turnTimeoutMinutes),
+        },
+      };
+    }
+
+    function modelsDraftFromResponse(data) {
+      const source = data && typeof data === 'object' ? data : {};
+      return modelsDraftFromSettings(source.settings);
+    }
+
+    function modelsDraftToPayload(draft) {
+      const source = draft && typeof draft === 'object' ? draft : modelsDraftFromSettings(null);
+      const translation = source.translation && typeof source.translation === 'object' ? source.translation : {};
+      const notes = source.notes && typeof source.notes === 'object' ? source.notes : {};
+      const stageSource = translation.stageReasoning && typeof translation.stageReasoning === 'object'
+        ? translation.stageReasoning : {};
+      const contextSource = notes.context && typeof notes.context === 'object' ? notes.context : {};
+      const stageReasoning = {};
+      for (const stage of MODELS_STAGES) stageReasoning[stage] = modelsText(stageSource[stage]);
+      const context = {};
+      for (const contextKey of MODELS_CONTEXT_KEYS) context[contextKey] = modelsNumberPayload(contextSource[contextKey]);
+      return {
+        translation: {
+          provider: modelsText(translation.provider),
+          model: modelsText(translation.model),
+          reasoningEffort: modelsText(translation.reasoningEffort),
+          batchChars: modelsNumberPayload(translation.batchChars),
+          batchBlocks: modelsNumberPayload(translation.batchBlocks),
+          concurrency: modelsNumberPayload(translation.concurrency),
+          stageReasoning,
+        },
+        notes: {
+          provider: modelsText(notes.provider),
+          model: modelsText(notes.model),
+          reasoningEffort: modelsText(notes.reasoningEffort),
+          context,
+          turnTimeoutMinutes: modelsNumberPayload(notes.turnTimeoutMinutes),
+        },
+      };
+    }
+
+    function modelsDraftSignature(draft) {
+      return JSON.stringify(modelsDraftToPayload(draft));
+    }
+
+    function modelsIsDirty(draft, baselineSignature) {
+      return modelsDraftSignature(draft) !== modelsText(baselineSignature);
+    }
+
+    function modelsSetPath(draft, path, value) {
+      const parts = modelsText(path).split('.').filter(Boolean);
+      if (parts.length === 0) return draft;
+      const root = draft && typeof draft === 'object' ? { ...draft } : modelsDraftFromSettings(null);
+      let cursor = root;
+      for (let index = 0; index < parts.length - 1; index += 1) {
+        const part = parts[index];
+        const child = cursor[part];
+        // Unknown path segment: keep the previous draft reference so callers
+        // (and React state) never see a spurious no-op update.
+        if (!child || typeof child !== 'object') return draft;
+        cursor[part] = { ...child };
+        cursor = cursor[part];
+      }
+      cursor[parts[parts.length - 1]] = value;
+      return root;
+    }
+
+    /* §4.4: a provider change resets the dependent selects (model/reasoning)
+     * and — for the translation group — the per-stage overrides, because a
+     * saved payload must never mix a provider with foreign stage reasoning. */
+    function modelsWithProvider(draft, group, providerId) {
+      if (!MODELS_GROUPS.includes(group)) return draft;
+      const groupSource = draft && draft[group] && typeof draft[group] === 'object' ? draft[group] : {};
+      const nextProvider = modelsText(providerId);
+      if (groupSource.provider === nextProvider) return draft;
+      const nextGroup = { ...groupSource, provider: nextProvider, model: '', reasoningEffort: '' };
+      if (group === 'translation') {
+        nextGroup.stageReasoning = { glossary: '', translate: '', equation: '', qa: '' };
+      }
+      return { ...draft, [group]: nextGroup };
+    }
+
+    function modelsWithModel(draft, group, modelId) {
+      if (!MODELS_GROUPS.includes(group)) return draft;
+      const groupSource = draft && draft[group] && typeof draft[group] === 'object' ? draft[group] : {};
+      const nextModel = modelsText(modelId);
+      if (groupSource.model === nextModel) return draft;
+      // A different model may declare a different effort set: reset to default.
+      return { ...draft, [group]: { ...groupSource, model: nextModel, reasoningEffort: '' } };
+    }
+
+    function modelsWithStage(draft, stage, value) {
+      if (!MODELS_STAGES.includes(stage)) return draft;
+      const translation = draft && draft.translation && typeof draft.translation === 'object' ? draft.translation : {};
+      const stageSource = translation.stageReasoning && typeof translation.stageReasoning === 'object'
+        ? translation.stageReasoning : {};
+      return {
+        ...draft,
+        translation: { ...translation, stageReasoning: { ...stageSource, [stage]: modelsText(value) } },
+      };
+    }
+
+    function modelsCatalogProviders(data) {
+      const catalog = data && data.catalog && typeof data.catalog === 'object' ? data.catalog : null;
+      if (!catalog || !Array.isArray(catalog.providers)) return [];
+      return catalog.providers.filter((provider) => provider && typeof provider.id === 'string');
+    }
+
+    function modelsModelsFor(data, providerId) {
+      const selected = modelsText(providerId);
+      if (!selected) return [];
+      const provider = modelsCatalogProviders(data).find((entry) => entry.id === selected);
+      if (!provider || !Array.isArray(provider.models)) return [];
+      return provider.models.filter((model) => model && typeof model.id === 'string');
+    }
+
+    function modelsEffortsFor(data, providerId, modelId) {
+      const selectedModel = modelsText(modelId);
+      const model = selectedModel
+        ? modelsModelsFor(data, providerId).find((entry) => entry.id === selectedModel)
+        : null;
+      const reasoning = model && model.reasoning && typeof model.reasoning === 'object' ? model.reasoning : null;
+      const efforts = reasoning && Array.isArray(reasoning.efforts)
+        ? reasoning.efforts
+          .filter((effort) => effort && typeof effort.id === 'string')
+          .map((effort) => ({ id: effort.id, name: modelsText(effort.name) || effort.id }))
+        : [];
+      return { efforts, defaultEffort: reasoning ? modelsText(reasoning.defaultEffort) : '' };
+    }
+
+    function modelsApiKeyEntry(data, providerId) {
+      const providers = data && Array.isArray(data.providers) ? data.providers : [];
+      const selected = modelsText(providerId);
+      if (!selected) return null;
+      return providers.find((provider) => provider && provider.id === selected) || null;
+    }
+
+    /* Keep the API-key provider on a provider the catalog still knows; used
+     * after every snapshot refresh so the status badge never goes stale. */
+    function modelsDefaultApiKeyProvider(providers, currentProvider) {
+      const ids = (Array.isArray(providers) ? providers : [])
+        .filter((provider) => provider && typeof provider.id === 'string' && provider.id !== '')
+        .map((provider) => provider.id);
+      const current = modelsText(currentProvider);
+      if (ids.length === 0) return '';
+      return ids.includes(current) ? current : ids[0];
+    }
+
+    /* Map one `providers[]` entry to the status badge shown in the API-key
+     * section. Only booleans/source/ref cross this boundary: the host never
+     * ships a key value and the UI must never render one either. */
+    function modelsApiKeyBadge(entry) {
+      const apiKey = entry && entry.apiKey && typeof entry.apiKey === 'object' ? entry.apiKey : null;
+      if (!apiKey) {
+        return { tone: 'muted', key: 'modelsKeyUnknown', source: '', configured: false, writable: false, account: false };
+      }
+      const source = modelsText(apiKey.source);
+      const configured = apiKey.configured === true;
+      const writable = apiKey.writable === true;
+      const account = apiKey.account === true;
+      if (account) return { tone: 'ok', key: 'modelsKeyNoKeyNeeded', source, configured, writable: false, account };
+      if (configured && writable) return { tone: 'ok', key: 'modelsKeyConfigured', source, configured, writable, account };
+      if (configured) return { tone: 'ok', key: 'modelsKeyReadOnly', source, configured, writable, account };
+      if (!writable) return { tone: 'warn', key: 'modelsKeyUnavailable', source, configured, writable, account };
+      return { tone: 'warn', key: 'modelsKeyMissing', source, configured, writable, account };
+    }
+
+    /* 400 responses carry errors[]; accept plain strings and {path,message}
+     * objects so the panel always has one line per host-reported problem. */
+    function modelsErrorsOf(problem) {
+      const data = problem && problem.data && typeof problem.data === 'object' ? problem.data : null;
+      const errors = [];
+      if (data && Array.isArray(data.errors)) {
+        for (const item of data.errors) {
+          const text = typeof item === 'string'
+            ? item
+            : item && typeof item === 'object'
+              ? [modelsText(item.path || item.field), modelsText(item.message || item.error)].filter(Boolean).join(': ')
+              : modelsText(item);
+          if (text) errors.push(text);
+        }
+      }
+      if (errors.length === 0) {
+        // Fall back to the request error / response `error` string; a bare
+        // object without either contributes no line (never "[object Object]").
+        const raw = problem && typeof problem === 'object'
+          ? (problem.message !== undefined ? problem.message : (data ? data.error : ''))
+          : problem;
+        const message = modelsText(raw).trim();
+        if (message) errors.push(message);
+      }
+      return errors;
+    }
+
+    /* An old host/reload-in-flight answers 404/405/501: the panel degrades to a
+     * "host not enabled / version mismatch" notice instead of throwing. */
+    function modelsUnavailable(problem) {
+      const status = Number(problem && problem.status);
+      return status === 404 || status === 405 || status === 501;
+    }
+
+    function modelsLimitOf(raw, fallback) {
+      const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      const rawMin = Array.isArray(raw) ? raw[0] : item.min;
+      const rawMax = Array.isArray(raw) ? raw[1] : item.max;
+      const rawStep = Array.isArray(raw) ? raw[2] : item.step;
+      const min = Number.isFinite(Number(rawMin)) ? Number(rawMin) : fallback.min;
+      const max = Number.isFinite(Number(rawMax)) ? Number(rawMax) : fallback.max;
+      const step = Number.isFinite(Number(rawStep)) && Number(rawStep) > 0 ? Number(rawStep) : fallback.step;
+      return { min, max, step };
+    }
+
+    function modelsLimitsOf(data) {
+      const source = data && data.limits && typeof data.limits === 'object' ? data.limits : {};
+      // The Host returns lib/model-settings' MODEL_LIMITS:
+      //   {translation:{batchChars:{min,max},batchBlocks,concurrency},
+      //    notes:{context:{graph:{min,max},edge,article,attachments},turnTimeoutMinutes},
+      //    reasoningEfforts, stages}
+      // A flat {batchChars:{min,max}, context:{min,max}} shape (older host/tests)
+      // is still accepted; per-block context bounds fall back to the shared one.
+      const translation = source.translation && typeof source.translation === 'object' ? source.translation : null;
+      const notes = source.notes && typeof source.notes === 'object' ? source.notes : null;
+      const nestedContext = notes && notes.context && typeof notes.context === 'object' ? notes.context : null;
+      const flatContext = source.context && typeof source.context === 'object' ? source.context : null;
+      const context = {};
+      for (const contextKey of MODELS_CONTEXT_KEYS) {
+        const raw = nestedContext && nestedContext[contextKey] !== undefined
+          ? nestedContext[contextKey]
+          : flatContext;
+        context[contextKey] = modelsLimitOf(raw, MODELS_LIMIT_FALLBACK.context);
+      }
+      return {
+        batchChars: modelsLimitOf(translation ? translation.batchChars : source.batchChars, MODELS_LIMIT_FALLBACK.batchChars),
+        batchBlocks: modelsLimitOf(translation ? translation.batchBlocks : source.batchBlocks, MODELS_LIMIT_FALLBACK.batchBlocks),
+        concurrency: modelsLimitOf(translation ? translation.concurrency : source.concurrency, MODELS_LIMIT_FALLBACK.concurrency),
+        context,
+        turnTimeoutMinutes: modelsLimitOf(
+          notes ? notes.turnTimeoutMinutes : source.turnTimeoutMinutes,
+          MODELS_LIMIT_FALLBACK.turnTimeoutMinutes,
+        ),
+      };
+    }
+
+    function modelsViewModel(data) {
+      const source = data && typeof data === 'object' ? data : {};
+      const catalog = source.catalog && typeof source.catalog === 'object' ? source.catalog : null;
+      // The Host catalog can be present but unavailable (no live catalog
+      // service): treat it like a missing API and show catalog.unavailableReason.
+      const catalogUnavailable = Boolean(catalog && catalog.unavailable === true);
+      return {
+        unavailable: source.unavailable === true || catalogUnavailable || !catalog,
+        message: modelsText(source.message)
+          || (catalogUnavailable ? modelsText(catalog.unavailableReason) : ''),
+        settings: source.settings && typeof source.settings === 'object' ? source.settings : {},
+        effective: source.effective && typeof source.effective === 'object' ? source.effective : null,
+        catalogProviders: modelsCatalogProviders(source),
+        keyProviders: Array.isArray(source.providers)
+          ? source.providers.filter((provider) => provider && typeof provider.id === 'string')
+          : [],
+        limits: modelsLimitsOf(source),
+      };
+    }
+
+    /* PUT/POST return "the same shape as GET"; merge them over the previous
+     * snapshot so a partial response never blanks the catalog or the limits. */
+    function modelsMergeResponse(previous, next) {
+      const base = previous && typeof previous === 'object' && previous.unavailable !== true ? previous : {};
+      const patch = next && typeof next === 'object' ? next : {};
+      const merged = { ...base, ...patch, unavailable: false };
+      for (const key of ['version', 'settings', 'effective', 'catalog', 'providers', 'limits']) {
+        if (patch[key] === undefined && base[key] !== undefined) merged[key] = base[key];
+      }
+      return merged;
+    }
+
+    /**
+     * PT-16 §4.4: model settings panel.
+     *
+     * A pure renderer: all state (snapshot, draft, busy flags, errors) lives in
+     * `Page`; all actions are props. The only writer of an API key value is the
+     * password input's onChange path, and the value is cleared after save, so a
+     * key is never echoed from the host or kept in a rendered snapshot.
+     */
+    function ModelPanel(props) {
+      const {
+        t, lang, data, draft, dirty, busy, errors, notice, error, apiKey, stageOpen,
+        onField, onProviderChange, onModelChange, onStageChange, onToggleStage,
+        onApiKeyProvider, onApiKeyValue, onSave, onReset, onRefresh, onSaveKey, onClearKey,
+      } = props;
+      const call = (handler, ...args) => (typeof handler === 'function' ? handler(...args) : undefined);
+      const view = modelsViewModel(data);
+      const limits = view.limits;
+      const localize = (value) => modelsLocalized(value, lang);
+      const rangeHint = (limit) => t('modelsRange').replace('{min}', String(limit.min)).replace('{max}', String(limit.max));
+      const withStale = (options, items, selected) => {
+        if (selected && !items.some((item) => item.id === selected)) {
+          options.push(h('option', { key: '__stale', value: selected }, selected));
+        }
+        return options;
+      };
+      const providerOptions = (selected) => {
+        const options = [h('option', { key: '__default', value: '' }, t('modelsFollowDsh'))];
+        for (const provider of view.catalogProviders) {
+          options.push(h('option', { key: provider.id, value: provider.id }, localize(provider.name) || provider.id));
+        }
+        return withStale(options, view.catalogProviders, selected);
+      };
+      const modelOptions = (providerId, selected) => {
+        const models = modelsModelsFor(data, providerId);
+        const options = [h('option', { key: '__default', value: '' }, t('modelsFollowDsh'))];
+        for (const model of models) {
+          options.push(h('option', { key: model.id, value: model.id }, localize(model.name) || model.id));
+        }
+        return withStale(options, models, selected);
+      };
+      const effortOptions = (providerId, modelId, selected) => {
+        const { efforts } = modelsEffortsFor(data, providerId, modelId);
+        const options = [h('option', { key: '__default', value: '' }, t('modelsDefault'))];
+        for (const effort of efforts) options.push(h('option', { key: effort.id, value: effort.id }, effort.name || effort.id));
+        return withStale(options, efforts, selected);
+      };
+      const selectField = (id, label, value, options, onChange, hint) => h('div', { className: 'pt-models-item' },
+        h('label', { htmlFor: id }, label),
+        h('select', {
+          id,
+          className: 'pt-select',
+          value,
+          onChange: (event) => call(onChange, event.target.value),
+        }, options),
+        hint ? h('div', { className: 'pt-models-hint' }, hint) : null,
+      );
+      const numberField = (id, label, path, value, limit) => h('div', { className: 'pt-models-item' },
+        h('label', { htmlFor: id }, label),
+        h('input', {
+          id,
+          className: 'pt-input',
+          type: 'number',
+          inputMode: 'numeric',
+          value,
+          min: limit.min,
+          max: limit.max,
+          step: limit.step,
+          onChange: (event) => call(onField, path, event.target.value),
+        }),
+        h('div', { className: 'pt-models-hint' }, rangeHint(limit)),
+      );
+      const effectiveLine = (group) => {
+        const effective = view.effective && typeof view.effective === 'object' ? view.effective[group] : null;
+        if (!effective || typeof effective !== 'object') return null;
+        const provider = modelsText(effective.provider) || t('modelsFollowDsh');
+        const model = modelsText(effective.model);
+        const reasoning = modelsText(effective.reasoningEffort);
+        const sourceLabel = effective.source === 'plugin' ? t('modelsEffectivePlugin') : t('modelsEffectiveDsh');
+        return h('div', { className: 'pt-models-hint' },
+          t('modelsEffective') + ': ' + sourceLabel + ' · ' + provider + (model ? '/' + model : '') + (reasoning ? ' · ' + reasoning : ''));
+      };
+      const stageLabel = (stage) => {
+        if (stage === 'glossary') return t('modelsStageGlossary');
+        if (stage === 'translate') return t('modelsStageTranslate');
+        if (stage === 'equation') return t('modelsStageEquation');
+        return t('modelsStageQa');
+      };
+      const contextLabel = (contextKey) => {
+        if (contextKey === 'graph') return t('modelsContextGraph');
+        if (contextKey === 'edge') return t('modelsContextEdge');
+        if (contextKey === 'article') return t('modelsContextArticle');
+        return t('modelsContextAttachments');
+      };
+
+      const head = h('div', { className: 'pt-models-head' },
+        h('div', { className: 'pt-models-title' }, h(UiIcon, { name: 'models', size: 13 }), ' ', t('modelsTitle')),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
+          dirty ? h('span', { className: 'pt-models-badge dirty' }, t('modelsDirty')) : null,
+          h('button', {
+            type: 'button',
+            id: 'pt-models-refresh-top',
+            className: 'pt-btn ghost small',
+            disabled: busy,
+            onClick: () => call(onRefresh),
+            title: t('modelsRefresh'),
+          }, h(UiIcon, { name: 'refresh', size: 13 }), ' ', busy ? t('modelsLoading') : t('modelsRefresh')),
+        ),
+      );
+
+      if (view.unavailable) {
+        return h('div', { className: 'pt-models' },
+          head,
+          h('div', { className: 'pt-models-error', role: 'alert' },
+            h('div', null, t('modelsUnavailable')),
+            view.message ? h('div', { className: 'pt-models-hint' }, view.message) : null,
+            error ? h('div', { className: 'pt-models-hint' }, error) : null,
+            h('div', { className: 'pt-models-hint' }, t('modelsUnavailableHint')),
+          ),
+        );
+      }
+
+      const translation = draft && draft.translation ? draft.translation : modelsDraftFromSettings(null).translation;
+      const notes = draft && draft.notes ? draft.notes : modelsDraftFromSettings(null).notes;
+      const keyProviders = view.keyProviders.length ? view.keyProviders : view.catalogProviders;
+      const keyEntry = modelsApiKeyEntry(data, apiKey.provider);
+      const badge = modelsApiKeyBadge(keyEntry);
+      const keyApi = keyEntry && keyEntry.apiKey && typeof keyEntry.apiKey === 'object' ? keyEntry.apiKey : null;
+      const canWriteKey = Boolean(keyApi && keyApi.writable === true && keyApi.account !== true && apiKey.provider);
+      const canClearKey = Boolean(canWriteKey && keyApi.configured === true);
+      const keyValue = modelsText(apiKey.value);
+      const keyProviderOptions = () => {
+        const options = [];
+        if (!apiKey.provider) options.push(h('option', { key: '__none', value: '' }, t('modelsKeySelectProvider')));
+        for (const provider of keyProviders) {
+          options.push(h('option', { key: provider.id, value: provider.id }, localize(provider.name) || provider.id));
+        }
+        if (apiKey.provider && !keyProviders.some((provider) => provider.id === apiKey.provider)) {
+          options.push(h('option', { key: '__stale', value: apiKey.provider }, apiKey.provider));
+        }
+        return options;
+      };
+      const keyHint = keyApi && keyApi.account === true
+        ? t('modelsKeyAccountHint')
+        : apiKey.provider && keyApi && keyApi.writable !== true
+          ? t('modelsKeyNoRef')
+          : t('modelsKeyValueHint');
+
+      return h('div', { className: 'pt-models' },
+        head,
+        h('div', { className: 'pt-models-sub' }, t('modelsSub')),
+        error ? h('div', { className: 'pt-models-error', role: 'alert' }, error) : null,
+        errors && errors.length
+          ? h('div', { className: 'pt-models-error', role: 'alert' },
+            h('div', null, t('modelsErrorTitle')),
+            h('ul', { className: 'pt-models-errors' },
+              errors.map((text, index) => h('li', { key: String(index) }, String(text)))))
+          : null,
+        notice ? h('div', { className: 'pt-models-notice', role: 'status' }, notice) : null,
+        busy ? h('div', { className: 'pt-models-muted' }, t('modelsLoading')) : null,
+        h('div', { className: 'pt-models-section' },
+          h('h4', null, h('span', null, t('modelsTranslation')), effectiveLine('translation')),
+          h('div', { className: 'pt-models-grid' },
+            selectField('pt-models-provider', t('modelsProvider'), translation.provider,
+              providerOptions(translation.provider), (value) => call(onProviderChange, 'translation', value), t('modelsProviderHint')),
+            selectField('pt-models-model', t('modelsModel'), translation.model,
+              modelOptions(translation.provider, translation.model), (value) => call(onModelChange, 'translation', value), null),
+            selectField('pt-models-reasoning', t('modelsReasoning'), translation.reasoningEffort,
+              effortOptions(translation.provider, translation.model, translation.reasoningEffort), (value) => call(onField, 'translation.reasoningEffort', value), null),
+          ),
+          h('div', { className: 'pt-models-grid' },
+            numberField('pt-models-batch-chars', t('modelsBatchChars'), 'translation.batchChars', translation.batchChars, limits.batchChars),
+            numberField('pt-models-batch-blocks', t('modelsBatchBlocks'), 'translation.batchBlocks', translation.batchBlocks, limits.batchBlocks),
+            numberField('pt-models-concurrency', t('modelsConcurrency'), 'translation.concurrency', translation.concurrency, limits.concurrency),
+          ),
+          h('div', { className: 'pt-models-stage' },
+            h('button', {
+              type: 'button',
+              id: 'pt-models-stage-toggle',
+              className: 'pt-models-stage-toggle',
+              'aria-expanded': String(Boolean(stageOpen)),
+              onClick: () => call(onToggleStage),
+            },
+              h(UiIcon, { name: stageOpen ? 'chevronDown' : 'chevronRight', size: 12 }),
+              ' ',
+              t('modelsStage'),
+            ),
+            stageOpen
+              ? h('div', { className: 'pt-models-grid', id: 'pt-models-stage' },
+                MODELS_STAGES.map((stage) => h('div', { key: stage, className: 'pt-models-item' },
+                  h('label', { htmlFor: 'pt-models-stage-' + stage }, stageLabel(stage)),
+                  h('select', {
+                    id: 'pt-models-stage-' + stage,
+                    className: 'pt-select',
+                    value: translation.stageReasoning ? translation.stageReasoning[stage] : '',
+                    onChange: (event) => call(onStageChange, stage, event.target.value),
+                  }, MODELS_EFFORTS.map((value) => h('option', { key: value || '__default', value }, value === '' ? t('modelsDefault') : value))),
+                )))
+              : null,
+            h('div', { className: 'pt-models-hint' }, t('modelsStageHint')),
+          ),
+        ),
+        h('div', { className: 'pt-models-section' },
+          h('h4', null, h('span', null, t('modelsNotes')), effectiveLine('notes')),
+          h('div', { className: 'pt-models-grid' },
+            selectField('pt-models-notes-provider', t('modelsProvider'), notes.provider,
+              providerOptions(notes.provider), (value) => call(onProviderChange, 'notes', value), null),
+            selectField('pt-models-notes-model', t('modelsModel'), notes.model,
+              modelOptions(notes.provider, notes.model), (value) => call(onModelChange, 'notes', value), null),
+            selectField('pt-models-notes-reasoning', t('modelsReasoning'), notes.reasoningEffort,
+              effortOptions(notes.provider, notes.model, notes.reasoningEffort), (value) => call(onField, 'notes.reasoningEffort', value), null),
+          ),
+          h('div', { className: 'pt-models-hint warn' }, t('modelsNotesHint')),
+          h('div', { className: 'pt-models-subhead' }, t('modelsContext')),
+          h('div', { className: 'pt-models-grid' },
+            MODELS_CONTEXT_KEYS.map((contextKey) => numberField(
+              'pt-models-context-' + contextKey,
+              contextLabel(contextKey),
+              'notes.context.' + contextKey,
+              notes.context ? notes.context[contextKey] : '',
+              limits.context[contextKey],
+            )),
+          ),
+          h('div', { className: 'pt-models-grid' },
+            numberField('pt-models-turn-timeout', t('modelsTurnTimeout'), 'notes.turnTimeoutMinutes', notes.turnTimeoutMinutes, limits.turnTimeoutMinutes),
+          ),
+          h('div', { className: 'pt-models-hint' }, t('modelsContextHint')),
+        ),
+        h('div', { className: 'pt-models-section' },
+          h('h4', null,
+            h('span', null, t('modelsApiKeys')),
+            h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
+              h('span', { className: 'pt-models-hint' }, t('modelsKeyStatus')),
+              h('span', { className: 'pt-models-badge ' + badge.tone }, t(badge.key)),
+            ),
+          ),
+          h('div', { className: 'pt-models-grid' },
+            selectField('pt-models-key-provider', t('modelsKeyProvider'), apiKey.provider,
+              keyProviderOptions(), (value) => call(onApiKeyProvider, value), null),
+          ),
+          h('div', { className: 'pt-models-key-row' },
+            h('input', {
+              id: 'pt-models-key-input',
+              className: 'pt-input',
+              type: 'password',
+              autoComplete: 'new-password',
+              spellCheck: false,
+              placeholder: t('modelsKeyPlaceholder'),
+              value: keyValue,
+              disabled: Boolean(apiKey.provider) && !canWriteKey,
+              onChange: (event) => call(onApiKeyValue, event.target.value),
+            }),
+            h('button', {
+              type: 'button',
+              id: 'pt-models-key-save',
+              className: 'pt-btn small',
+              disabled: Boolean(busy) || !canWriteKey || !keyValue,
+              onClick: () => call(onSaveKey),
+            }, t('modelsKeySave')),
+            h('button', {
+              type: 'button',
+              id: 'pt-models-key-clear',
+              className: 'pt-btn ghost small',
+              disabled: Boolean(busy) || !canClearKey,
+              onClick: () => call(onClearKey),
+            }, t('modelsKeyClear')),
+          ),
+          h('div', { className: 'pt-models-hint' }, keyHint),
+          keyApi && keyApi.ref ? h('div', { className: 'pt-models-hint' }, t('modelsKeyRef').replace('{ref}', modelsText(keyApi.ref))) : null,
+          badge.source ? h('div', { className: 'pt-models-hint' }, t('modelsKeySource').replace('{source}', badge.source)) : null,
+        ),
+        h('div', { className: 'pt-models-actions' },
+          h('button', {
+            type: 'button',
+            id: 'pt-models-save',
+            className: 'pt-btn primary',
+            disabled: Boolean(busy) || !dirty,
+            onClick: () => call(onSave),
+          }, t('modelsSave')),
+          h('button', {
+            type: 'button',
+            id: 'pt-models-reset',
+            className: 'pt-btn',
+            disabled: Boolean(busy),
+            onClick: () => call(onReset),
+          }, t('modelsReset')),
+          h('button', {
+            type: 'button',
+            id: 'pt-models-refresh',
+            className: 'pt-btn ghost',
+            disabled: Boolean(busy),
+            onClick: () => call(onRefresh),
+          }, t('modelsRefresh')),
+        ),
+        view.catalogProviders.length === 0 ? h('div', { className: 'pt-models-muted' }, t('modelsNoCatalog')) : null,
+      );
+    }
+
     function Page(props) {
       const localeService = props.locale;
       const [lang, setLang] = useState(() => {
@@ -3666,6 +4519,17 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       const [envInstall, setEnvInstall] = useState(null);
       const [envBusy, setEnvBusy] = useState(false);
       const [envDraft, setEnvDraft] = useState({ mode: 'plugin', dir: '', mirrorId: 'default' });
+      // PT-16 §4.4 model settings: host snapshot + local draft. The draft is
+      // only committed by "Save"; the panel compares signatures to show dirty.
+      const [modelsData, setModelsData] = useState(null);
+      const [modelsDraft, setModelsDraft] = useState(() => modelsDraftFromSettings(null));
+      const [modelsBaseline, setModelsBaseline] = useState(() => modelsDraftSignature(modelsDraftFromSettings(null)));
+      const [modelsBusy, setModelsBusy] = useState(false);
+      const [modelsErrors, setModelsErrors] = useState([]);
+      const [modelsError, setModelsError] = useState('');
+      const [modelsNotice, setModelsNotice] = useState('');
+      const [modelsApiKey, setModelsApiKey] = useState({ provider: '', value: '' });
+      const [modelsStageOpen, setModelsStageOpen] = useState(false);
 
       const knownFolderIdsRef = useRef(new Set());
       const ensuredJobsRef = useRef(new Set());
@@ -3698,6 +4562,15 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       const broadcastRef = useRef(null);
       const prefsInitRef = useRef(false);
       const resizingRef = useRef(false);
+      // PT-16 model panel: latest draft/snapshot/mutation inputs for async
+      // handlers (save runs after a render, so it must not read stale state).
+      const modelsDataRef = useRef(null);
+      modelsDataRef.current = modelsData;
+      const modelsDraftRef = useRef(modelsDraft);
+      modelsDraftRef.current = modelsDraft;
+      const modelsApiKeyRef = useRef(modelsApiKey);
+      modelsApiKeyRef.current = modelsApiKey;
+      const modelsAttemptedRef = useRef(false);
 
       const folders = Array.isArray(library.folders) ? library.folders : [];
       const documents = Array.isArray(library.documents) ? library.documents : [];
@@ -3948,6 +4821,165 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
           setEnvBusy(false);
         }
       }, [applyEnvReport, envDraft.dir, envDraft.mirrorId, envDraft.mode, fail, showToast]);
+
+      /* -------------------------------------------------------- models panel */
+      const refreshHealth = useCallback(async () => {
+        try {
+          const data = await request(BASE + 'api/health');
+          if (data && typeof data === 'object') setHealth(data);
+        } catch {
+          /* The save already succeeded; the health pill keeps its last value. */
+        }
+      }, []);
+
+      /* Commit one host snapshot: new baseline draft (dirty resets), no stale
+       * error list, and an API-key provider that still exists in the catalog. */
+      const applyModelsResponse = useCallback((next, keepPrevious) => {
+        const merged = modelsMergeResponse(keepPrevious ? modelsDataRef.current : null, next);
+        const draft = modelsDraftFromResponse(merged);
+        setModelsData(merged);
+        setModelsDraft(draft);
+        setModelsBaseline(modelsDraftSignature(draft));
+        setModelsErrors([]);
+        setModelsError('');
+        setModelsApiKey((previous) => {
+          const provider = modelsDefaultApiKeyProvider(merged.providers, previous.provider);
+          if (provider === previous.provider) return previous;
+          return { ...previous, provider, value: '' };
+        });
+        return merged;
+      }, []);
+
+      const loadModels = useCallback(async (refresh) => {
+        // The panel loads lazily on first open; only an explicit refresh re-reads
+        // (the host caches the catalog for ~30s, `refresh=1` asks it to bypass).
+        modelsAttemptedRef.current = true;
+        setModelsBusy(true);
+        setModelsError('');
+        try {
+          const data = await request(MODELS_API.root + (refresh ? '?refresh=1' : ''));
+          return applyModelsResponse(data || {}, false);
+        } catch (problem) {
+          if (modelsUnavailable(problem)) {
+            // Old host / reload in flight: degrade to the "not enabled" notice
+            // instead of surfacing a raw request failure.
+            setModelsData({ unavailable: true, message: requestErrorMessage(problem, tRef.current) });
+            setModelsErrors([]);
+            setModelsError('');
+          } else {
+            setModelsError(requestErrorMessage(problem, tRef.current));
+          }
+          return null;
+        } finally {
+          setModelsBusy(false);
+        }
+      }, [applyModelsResponse]);
+
+      useEffect(() => {
+        if (sidebarTab !== 'models' || modelsAttemptedRef.current) return;
+        void loadModels(false);
+      }, [sidebarTab, loadModels]);
+
+      const changeModelsField = useCallback((path, value) => {
+        setModelsDraft((previous) => modelsSetPath(previous, path, value));
+        setModelsNotice('');
+      }, []);
+
+      const changeModelsProvider = useCallback((group, providerId) => {
+        setModelsDraft((previous) => modelsWithProvider(previous, group, providerId));
+        setModelsNotice('');
+      }, []);
+
+      const changeModelsModel = useCallback((group, modelId) => {
+        setModelsDraft((previous) => modelsWithModel(previous, group, modelId));
+        setModelsNotice('');
+      }, []);
+
+      const changeModelsStage = useCallback((stage, value) => {
+        setModelsDraft((previous) => modelsWithStage(previous, stage, value));
+        setModelsNotice('');
+      }, []);
+
+      const saveModels = useCallback(async () => {
+        if (modelsBusy) return;
+        setModelsBusy(true);
+        setModelsErrors([]);
+        setModelsError('');
+        try {
+          const payload = modelsDraftToPayload(modelsDraftRef.current);
+          const data = await request(MODELS_API.root, { method: 'PUT', body: JSON.stringify(payload) });
+          applyModelsResponse(data || {}, true);
+          setModelsNotice(tRef.current('modelsSaved'));
+          void refreshHealth();
+        } catch (problem) {
+          if (problem && problem.status === 400) setModelsErrors(modelsErrorsOf(problem));
+          else fail(problem);
+        } finally {
+          setModelsBusy(false);
+        }
+      }, [applyModelsResponse, fail, modelsBusy, refreshHealth]);
+
+      const resetModels = useCallback(async () => {
+        if (modelsBusy) return;
+        setModelsBusy(true);
+        setModelsErrors([]);
+        setModelsError('');
+        try {
+          const data = await request(MODELS_API.reset, { method: 'POST' });
+          applyModelsResponse(data || {}, true);
+          setModelsNotice(tRef.current('modelsResetDone'));
+          void refreshHealth();
+        } catch (problem) {
+          fail(problem);
+        } finally {
+          setModelsBusy(false);
+        }
+      }, [applyModelsResponse, fail, modelsBusy, refreshHealth]);
+
+      const changeModelsApiKey = useCallback((patch) => {
+        setModelsApiKey((previous) => ({ ...previous, ...patch }));
+        setModelsErrors([]);
+        setModelsError('');
+      }, []);
+
+      const saveModelsApiKey = useCallback(async () => {
+        const { provider, value } = modelsApiKeyRef.current;
+        if (!provider || !value || modelsBusy) return;
+        setModelsBusy(true);
+        setModelsErrors([]);
+        setModelsError('');
+        try {
+          await request(MODELS_API.apiKey, { method: 'POST', body: JSON.stringify({ provider, apiKey: value }) });
+          // Never keep the typed secret in state longer than the request.
+          setModelsApiKey((previous) => ({ ...previous, value: '' }));
+          setModelsNotice(tRef.current('modelsKeySaved'));
+          await loadModels(true);
+        } catch (problem) {
+          setModelsApiKey((previous) => ({ ...previous, value: '' }));
+          if (problem && problem.status === 400) setModelsErrors(modelsErrorsOf(problem));
+          else fail(problem);
+        } finally {
+          setModelsBusy(false);
+        }
+      }, [fail, loadModels, modelsBusy]);
+
+      const clearModelsApiKey = useCallback(async () => {
+        const provider = modelsApiKeyRef.current.provider;
+        if (!provider || modelsBusy) return;
+        setModelsBusy(true);
+        setModelsErrors([]);
+        setModelsError('');
+        try {
+          await request(MODELS_API.apiKey + '?provider=' + encodeURIComponent(provider), { method: 'DELETE' });
+          setModelsNotice(tRef.current('modelsKeyCleared'));
+          await loadModels(true);
+        } catch (problem) {
+          if (problem && problem.status === 400) setModelsErrors(modelsErrorsOf(problem));
+          else fail(problem);
+        } finally {
+          setModelsBusy(false);
+        }
+      }, [fail, loadModels, modelsBusy]);
 
       /*
        * Cross-window invalidation channel. Declared BEFORE every `useCallback`
@@ -5217,14 +6249,16 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         }
       }
 
+      const modelsDirty = modelsIsDirty(modelsDraft, modelsBaseline);
       const sidebarTabLabel = (tabId) => {
         if (tabId === 'library') return t('library');
         if (tabId === 'translate') return t('options');
         if (tabId === 'jobs') return t('queue');
+        if (tabId === 'models') return t('models');
         if (tabId === 'env') return t('env');
         return t('skillsDockTitle');
       };
-      const sidebarTabIcon = (tabId) => (tabId === 'library' ? 'folder' : tabId === 'translate' ? 'translate' : tabId === 'jobs' ? 'queue' : tabId === 'env' ? 'plug' : 'notes');
+      const sidebarTabIcon = (tabId) => (tabId === 'library' ? 'folder' : tabId === 'translate' ? 'translate' : tabId === 'jobs' ? 'queue' : tabId === 'models' ? 'models' : tabId === 'env' ? 'plug' : 'notes');
       const sidebarContent = sidebarTab === 'library'
         ? h(LibraryRail, {
           t,
@@ -5286,6 +6320,33 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
                 }),
                 onRefresh: () => { markAction(); void refreshAll(); },
               }))
+            : sidebarTab === 'models'
+              ? h('div', { className: 'pt-sidebar-panel' },
+                h(ModelPanel, {
+                  t,
+                  lang,
+                  data: modelsData,
+                  draft: modelsDraft,
+                  dirty: modelsDirty,
+                  busy: modelsBusy,
+                  errors: modelsErrors,
+                  error: modelsError,
+                  notice: modelsNotice,
+                  apiKey: modelsApiKey,
+                  stageOpen: modelsStageOpen,
+                  onToggleStage: () => setModelsStageOpen((value) => !value),
+                  onField: changeModelsField,
+                  onProviderChange: changeModelsProvider,
+                  onModelChange: changeModelsModel,
+                  onStageChange: changeModelsStage,
+                  onApiKeyProvider: (providerId) => changeModelsApiKey({ provider: providerId, value: '' }),
+                  onApiKeyValue: (value) => changeModelsApiKey({ value }),
+                  onSave: () => { void saveModels(); },
+                  onReset: () => { void resetModels(); },
+                  onRefresh: () => { void loadModels(true); },
+                  onSaveKey: () => { void saveModelsApiKey(); },
+                  onClearKey: () => { void clearModelsApiKey(); },
+                }))
             : sidebarTab === 'env'
               ? h('div', { className: 'pt-sidebar-panel' },
                 h(EnvPanel, {
@@ -5487,7 +6548,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       );
     }
 
-    return {
+    const plugin = {
       inject: ['slots', 'locale'],
       apply(ctx) {
         const t = makeTranslate(ctx.locale);
@@ -5507,5 +6568,51 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         }, PageWithLocale));
       },
     };
+
+    /*
+     * Offline test surface (tools/test_models_ui.mjs). Kept non-enumerable so
+     * the DSH module loader only ever sees the documented `inject`/`apply`
+     * plugin shape, while the test can still exercise the PT-16 model panel
+     * logic (draft mapping, provider resets, save payload, error rendering)
+     * under plain `node` with a React shim and no browser/Host.
+     */
+    Object.defineProperty(plugin, '__test__', {
+      enumerable: false,
+      configurable: false,
+      writable: false,
+      value: {
+        DICT,
+        SIDEBAR_TABS,
+        MODELS_DEFAULTS,
+        MODELS_STAGES,
+        MODELS_CONTEXT_KEYS,
+        MODELS_EFFORTS,
+        MODELS_API,
+        modelsDraftFromSettings,
+        modelsDraftFromResponse,
+        modelsDraftToPayload,
+        modelsDraftSignature,
+        modelsIsDirty,
+        modelsSetPath,
+        modelsWithProvider,
+        modelsWithModel,
+        modelsWithStage,
+        modelsCatalogProviders,
+        modelsModelsFor,
+        modelsEffortsFor,
+        modelsApiKeyEntry,
+        modelsApiKeyBadge,
+        modelsDefaultApiKeyProvider,
+        modelsErrorsOf,
+        modelsUnavailable,
+        modelsLimitsOf,
+        modelsViewModel,
+        modelsMergeResponse,
+        modelsLocalized,
+        ModelPanel,
+        Page,
+      },
+    });
+    return plugin;
   },
 });

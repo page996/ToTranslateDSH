@@ -64,6 +64,16 @@ import { createAudit } from './lib/audit.js';
 import { createGateway } from './lib/gateway.js';
 import { createEvidence } from './lib/evidence.js';
 import { createEnvironment } from './lib/env.js';
+// PT-16: operator-configurable translation/note model routes, context budgets
+// and the provider API-key management surface exposed by the Model settings tab.
+import {
+  ModelSettingsError,
+  collectCatalogProviders,
+  collectConfiguredProfiles,
+  collectModelReport,
+  createModelSettings,
+  resolveApiKeyRef,
+} from './lib/model-settings.js';
 import {
   KATEX_BASE,
   collectJobOutputs,
@@ -261,7 +271,9 @@ function edgeContextString(value) {
  *
  * @returns {{text:string, bytes:number, chars:number, truncated:boolean, source:'seed'|'edge'}|null}
  */
-function buildEdgeContext(note) {
+function buildEdgeContext(note, budgetBytes = MAX_EDGE_CONTEXT_BYTES) {
+  const budget = Number.isFinite(Number(budgetBytes)) ? Math.max(0, Math.trunc(Number(budgetBytes))) : MAX_EDGE_CONTEXT_BYTES;
+  if (budget <= 0) return null;
   const seed = note?.seed && typeof note.seed === 'object' ? note.seed : null;
   const payload = note?.edge?.payload && typeof note.edge.payload === 'object' ? note.edge.payload : null;
   // Contract §3: the creation-time seed wins; otherwise the edge payload is the
@@ -287,13 +299,13 @@ function buildEdgeContext(note) {
   if (text) lines.push(`文本: ${text}`);
   const full = lines.join('\n');
   const fullBytes = Buffer.byteLength(full, 'utf8');
-  if (fullBytes <= MAX_EDGE_CONTEXT_BYTES) {
+  if (fullBytes <= budget) {
     return { text: full, bytes: fullBytes, chars: full.length, truncated: false, source: seed ? 'seed' : 'edge' };
   }
   // Reserve room for the worst-case marker of this block (its digit count can
   // only be ≤ the digit count of the full byte size), then clip by characters.
   const reserve = Buffer.byteLength(EDGE_CONTEXT_TRUNCATION_MARKER(fullBytes), 'utf8');
-  const kept = clipUtf8Bytes(full, MAX_EDGE_CONTEXT_BYTES - reserve);
+  const kept = clipUtf8Bytes(full, budget - reserve);
   const removed = fullBytes - Buffer.byteLength(kept, 'utf8');
   const blockText = `${kept}${EDGE_CONTEXT_TRUNCATION_MARKER(removed)}`;
   return {
@@ -501,7 +513,7 @@ export function apply(ctx, rawConfig = {}) {
   const uploadsRoot = path.join(stateRoot, 'uploads');
   const batchesRoot = path.join(stateRoot, 'batches');
   const token = crypto.randomBytes(24).toString('base64url');
-  const pluginVersion = '1.10.0';
+  const pluginVersion = '1.11.0';
   const jobs = new Map();
   const batches = new Map();
   const queue = [];
@@ -526,6 +538,14 @@ export function apply(ctx, rawConfig = {}) {
     pluginDir: PLUGIN_DIR,
     stateRoot,
     log,
+  });
+  // PT-16: one model-settings instance owns the Model settings tab state
+  // (<stateRoot>/model-config.json). Its async load starts here so the first
+  // note turn / health read sees the stored values; failures degrade to
+  // defaults and never block plugin startup.
+  const modelSettings = createModelSettings({ stateRoot, config, log, ctx });
+  void modelSettings.load().catch((error) => {
+    log(`model settings: initial load failed: ${error?.message ?? error}`);
   });
 
   // Per-document workspaces (B2): source/work/output/notes/graph/evidence under a
@@ -596,7 +616,13 @@ export function apply(ctx, rawConfig = {}) {
     log,
     resolveDocDir: resolveDocumentDir,
   });
-  const noteSessions = createNoteSessions({ ctx, log });
+  const noteSessions = createNoteSessions({
+    ctx,
+    log,
+    // PT-16: the Model settings tab may change the note turn timeout and the
+    // note-assistant model without reloading the plugin.
+    promptTimeoutMs: () => modelSettings.noteTurnTimeoutMs(),
+  });
   // B5: host-authoritative note graph. Edges carry the exact delta exchanged with
   // the child; note sessions get scope-local graph tools (never global tools).
   // PT-11 §2.1: the graph owns no note files; the tombstone/reparent hooks write
@@ -604,6 +630,9 @@ export function apply(ctx, rawConfig = {}) {
   const graph = createGraph({
     log,
     resolveDocDir: resolveDocumentDir,
+    // PT-16: the graph-context byte budget comes from the Model settings tab
+    // (0 disables the block); a getter keeps it live between plugin reloads.
+    contextBudgetBytes: () => modelSettings.noteContextBudgets().graph,
     // PT-11 §2.5: tombstones must reach backfill, so deleted notes are listed too.
     resolveNotes: async (documentId) => noteStore.list(documentId, { includeDeleted: true }),
     // PT-08 §H2 (G11): GraphPatch `updateNode {title}` is applied atomically by
@@ -703,11 +732,14 @@ export function apply(ctx, rawConfig = {}) {
 
   /** Bounded `[article-context]` block for one note turn (null when no article). */
   async function noteArticleContext(docId, noteId) {
+    // PT-16: the Model settings tab owns the per-turn article budget; 0 = off.
+    const articleBudget = modelSettings.noteContextBudgets().article;
+    if (!(articleBudget > 0)) return null;
     const article = await resolveDocumentArticle(docId);
     if (!article) return null;
     const seed = await noteArticleSeed(docId, noteId);
     const segment = segmentForSeed(article.index, seed);
-    const built = buildArticleContext(article.index, segment, { budget: ARTICLE_CONTEXT_BUDGET_BYTES });
+    const built = buildArticleContext(article.index, segment, { budget: articleBudget });
     if (!built || !built.text) return null;
     return built;
   }
@@ -814,6 +846,9 @@ export function apply(ctx, rawConfig = {}) {
 
   /** Bounded `[attachments-context]` block for one note turn (null when none). */
   async function noteAttachmentsContext(docId, rootId, rootDir) {
+    // PT-16: the Model settings tab owns the per-turn attachment budget; 0 = off.
+    const attachmentsBudget = modelSettings.noteContextBudgets().attachments;
+    if (!(attachmentsBudget > 0)) return null;
     const list = await listNoteAttachments(docId, rootId, rootDir);
     if (!list.length) return null;
     const lines = [
@@ -822,7 +857,7 @@ export function apply(ctx, rawConfig = {}) {
       ...list.map((item) => `- ${item.name} (${formatBytes(item.bytes)}) → ${item.absolutePath}`),
       '产物请写到本节点目录的 output/ 子目录，并用 present 工具交付（可一次交付多个文件）。',
     ];
-    const clipped = clipTextToUtf8Bytes(lines.join('\n'), ATTACHMENTS_CONTEXT_BUDGET_BYTES);
+    const clipped = clipTextToUtf8Bytes(lines.join('\n'), attachmentsBudget);
     return { text: clipped.text, bytes: clipped.bytes, truncated: clipped.truncated, count: list.length };
   }
 
@@ -840,7 +875,9 @@ export function apply(ctx, rawConfig = {}) {
       // one-line answer (small budgets produced empty output on reasoning
       // models). `sessionId` lets gateways that route per conversation accept
       // the auxiliary call (e.g. an x-opencode-session header).
-      const route = resolveRoute(ctx, config);
+      const baseRoute = resolveRoute(ctx, config);
+      // PT-16: auxiliary note naming follows the configured note model when set.
+      const route = modelSettings.noteRoute() || modelSettings.translationRoute(baseRoute);
       const text = await callLlm(ctx, route, {
         system: request.system,
         user: request.user,
@@ -1741,13 +1778,27 @@ export function apply(ctx, rawConfig = {}) {
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
 
       touch(job, { phase: 'glossary', progress: 29, message: 'Building and verifying domain terminology with web search' });
-      const route = resolveRoute(ctx, {
+      const baseRoute = resolveRoute(ctx, {
         ...config,
         reasoningEffort: job.reasoningEffort || configuredReasoningEffort,
       });
+      // PT-16: some provider gateways (e.g. opencode-go) route each request by a
+      // session id; every translation-stage call inherits this stable job id so
+      // glossary/translation/equation/QA requests are accepted. (The note
+      // assistant already forwards its own DSH session id.)
+      baseRoute.sessionId = `pt-job-${job.id}`;
+      // PT-16: the Model settings tab overrides the base route and may set a
+      // per-stage reasoning effort without touching the plugin YAML config.
+      const route = modelSettings.translationRoute(baseRoute);
+      const glossaryRoute = modelSettings.stageRoute(route, 'glossary');
+      const translateRoute = modelSettings.stageRoute(route, 'translate');
+      const equationRoute = modelSettings.stageRoute(route, 'equation');
+      const qaRoute = modelSettings.stageRoute(route, 'qa');
       // Token/request accounting sink for every LLM stage of this job.
       route.usage = job.usageMeter;
       addLog(job, `translation model: ${route.provider}/${route.model}` + (route.reasoningEffort ? ` reasoning=${route.reasoningEffort}` : ''));
+      const tunables = modelSettings.translationOptions();
+      addLog(job, `translation batching: ${tunables.batchBlocks} blocks / ${tunables.batchChars} chars, concurrency ${tunables.concurrency}`);
       // Vision capability is probed once: the display-equation rebuild and the
       // visual quality gate both depend on image input.  Unavailable => explicit
       // degradation (deterministic fallback / deterministic-only QA), never a
@@ -1765,7 +1816,7 @@ export function apply(ctx, rawConfig = {}) {
         (visionCapability?.supportsImage ? '' : ` (${visionCapability?.error ?? 'the model route does not declare image input'})`),
       );
       const glossaryStartedAt = Date.now();
-      const glossary = await buildGlossary(ctx, route, extraction, {
+      const glossary = await buildGlossary(ctx, glossaryRoute, extraction, {
         targetLang: job.targetLang,
         maxTerms: job.maxTerms,
         signal,
@@ -1777,7 +1828,7 @@ export function apply(ctx, rawConfig = {}) {
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
 
       touch(job, { phase: 'translate', progress: 40, message: 'Translating the paper with the verified glossary' });
-      const translation = await translatePaper(ctx, route, extraction, {
+      const translation = await translatePaper(ctx, translateRoute, extraction, {
         targetLang: job.targetLang,
         sourceLang: extraction.source?.language ?? 'en',
         glossary,
@@ -1787,6 +1838,10 @@ export function apply(ctx, rawConfig = {}) {
         inlineReasoningEffort: job.inlineReasoningEffort ?? configuredInlineReasoning,
         jobDir: job.jobDir,
         equationVisionCapability: visionCapability,
+        equationRoute,
+        batchChars: tunables.batchChars,
+        batchBlocks: tunables.batchBlocks,
+        concurrency: tunables.concurrency,
         log: (line) => addLog(job, line),
         progress: (done, total) => {
           // Contract §1: translate owns 40-70%.
@@ -1960,7 +2015,7 @@ export function apply(ctx, rawConfig = {}) {
       let qualityReport = null;
       let qualityGate = { status: 'warn', checked: 0, issues: 1 };
       try {
-        const qaOutcome = await runQualityGate(ctx, route, {
+        const qaOutcome = await runQualityGate(ctx, qaRoute, {
           python,
           pluginDir: PLUGIN_DIR,
           jobDir: job.jobDir,
@@ -2996,7 +3051,9 @@ export function apply(ctx, rawConfig = {}) {
     } catch (error) {
       return sendError(res, error.status ?? 500, error.message);
     }
-    const route = resolveRoute(ctx, config);
+    const route = modelSettings.translationRoute(resolveRoute(ctx, config));
+    // PT-16: gateway routes need a session id for auxiliary LLM calls too.
+    route.sessionId = `pt-legacy-note-${job.id}-${noteId}`;
     const baseSystemLines = [
       'You are an isolated reading assistant attached to one margin note in a translated academic paper.',
       'You do NOT inherit or receive the main agent conversation memory; only the note, quoted passage and any explicitly attached paper/main-memory context below are available.',
@@ -3050,6 +3107,7 @@ export function apply(ctx, rawConfig = {}) {
         maxTokens: 2048,
         temperature: 0.35,
         signal: controller.signal,
+        sessionId: route.sessionId,
       })) {
         if (chunk.type === 'text-delta' && chunk.text) {
           assistant += chunk.text;
@@ -3435,10 +3493,180 @@ export function apply(ctx, rawConfig = {}) {
     if (pathname === '/paper-translator/api/env/install/cancel' && method === 'POST') {
       return sendJson(res, 200, { ok: true, install: environment.cancelInstall() || null });
     }
+    // ---- PT-16 Model settings API: translation/note model routes, batching,
+    // context budgets, note timeout and provider API keys. Values are persisted
+    // in <stateRoot>/model-config.json; API key material lives only in the Host
+    // credential store and is never returned to the browser.
+    async function buildModelReport() {
+      const report = await collectModelReport(ctx, modelSettings, {
+        baseRoute: resolveRoute(ctx, config),
+      });
+      return { ok: true, version: 1, ...report };
+    }
+    function sendModelSettingsError(res, error) {
+      const status = Number(error?.status);
+      if (error instanceof ModelSettingsError || (Number.isFinite(status) && status >= 400 && status < 600)) {
+        return sendJson(res, Number.isFinite(status) ? status : 400, {
+          ok: false,
+          code: error?.code || 'models/invalid-config',
+          error: String(error?.message ?? error),
+          errors: Array.isArray(error?.errors) ? error.errors : undefined,
+        });
+      }
+      log(`models: request failed: ${error?.message ?? error}`);
+      return sendError(res, 500, String(error?.message ?? error).slice(0, 1000));
+    }
+    function providerApiKeyRef(providerId) {
+      const id = String(providerId ?? '').trim();
+      if (!id) return null;
+      try {
+        return resolveApiKeyRef({
+          provider: id,
+          catalogProviders: collectCatalogProviders(ctx),
+          configuredProfiles: collectConfiguredProfiles(ctx),
+        });
+      } catch (error) {
+        log(`models: api-key ref resolution failed for ${id}: ${error?.message ?? error}`);
+        return null;
+      }
+    }
+    if (pathname === '/paper-translator/api/models' && method === 'GET') {
+      try {
+        return sendJson(res, 200, await buildModelReport());
+      } catch (error) {
+        return sendModelSettingsError(res, error);
+      }
+    }
+    if (pathname === '/paper-translator/api/models' && method === 'PUT') {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (error) {
+        return sendError(res, error.status ?? 400, error.message);
+      }
+      try {
+        const saved = await modelSettings.save(body);
+        let report;
+        try {
+          report = await buildModelReport();
+        } catch (error) {
+          log(`models: report after save failed: ${error?.message ?? error}`);
+          report = { ok: true, version: 1, settings: saved.value };
+        }
+        return sendJson(res, 200, { ...report, changed: saved.changed });
+      } catch (error) {
+        return sendModelSettingsError(res, error);
+      }
+    }
+    if (pathname === '/paper-translator/api/models/reset' && method === 'POST') {
+      try {
+        const saved = await modelSettings.reset();
+        let report;
+        try {
+          report = await buildModelReport();
+        } catch (error) {
+          report = { ok: true, version: 1, settings: saved.value };
+        }
+        return sendJson(res, 200, { ...report, changed: saved.changed });
+      } catch (error) {
+        return sendModelSettingsError(res, error);
+      }
+    }
+    if (pathname === '/paper-translator/api/models/api-key' && method === 'POST') {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (error) {
+        return sendError(res, error.status ?? 400, error.message);
+      }
+      const provider = String(body?.provider ?? '').trim();
+      const apiKey = typeof body?.apiKey === 'string' ? body.apiKey.trim() : '';
+      if (!provider) return sendError(res, 400, 'provider is required');
+      if (!apiKey) return sendError(res, 400, 'apiKey is required');
+      const ref = providerApiKeyRef(provider);
+      if (!ref || !ref.ref) {
+        if (ref && ref.account) {
+          return sendJson(res, 200, {
+            ok: true,
+            provider,
+            account: true,
+            apiKey: { configured: true, writable: false, ref: null, source: 'account', account: true },
+          });
+        }
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'models/no-api-key-ref',
+          error: `provider "${provider}" does not declare an API-key reference; configure it in the DSH Models settings first`,
+        });
+      }
+      const credentials = ctx.get('credentials');
+      if (!credentials || typeof credentials.set !== 'function') {
+        return sendError(res, 503, 'the Host credential store is unavailable');
+      }
+      try {
+        await credentials.set(ref.ref, apiKey);
+      } catch (error) {
+        log(`models: storing the API key for ${provider} failed: ${error?.message ?? error}`);
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'models/api-key-rejected',
+          error: String(error?.message ?? error).slice(0, 600),
+        });
+      }
+      log(`models: API key stored for provider ${provider} (ref ${ref.ref})`);
+      const report = await buildModelReport().catch(() => null);
+      return sendJson(res, 200, {
+        ok: true,
+        provider,
+        changed: true,
+        ...(report ? { providers: report.providers } : {}),
+      });
+    }
+    if (pathname === '/paper-translator/api/models/api-key' && method === 'DELETE') {
+      const provider = String(url.searchParams.get('provider') ?? '').trim();
+      if (!provider) return sendError(res, 400, 'provider is required');
+      const ref = providerApiKeyRef(provider);
+      if (!ref || !ref.ref) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'models/no-api-key-ref',
+          error: `provider "${provider}" does not declare an API-key reference`,
+        });
+      }
+      const credentials = ctx.get('credentials');
+      if (!credentials || typeof credentials.unset !== 'function') {
+        return sendError(res, 503, 'the Host credential store is unavailable');
+      }
+      try {
+        await credentials.unset(ref.ref);
+      } catch (error) {
+        log(`models: clearing the API key for ${provider} failed: ${error?.message ?? error}`);
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'models/api-key-rejected',
+          error: String(error?.message ?? error).slice(0, 600),
+        });
+      }
+      log(`models: API key cleared for provider ${provider} (ref ${ref.ref})`);
+      const report = await buildModelReport().catch(() => null);
+      return sendJson(res, 200, {
+        ok: true,
+        provider,
+        changed: true,
+        ...(report ? { providers: report.providers } : {}),
+      });
+    }
     if (pathname === '/paper-translator/api/health' && method === 'GET') {
+      // PT-16: make health reflect the stored model settings even on the very
+      // first read after a plugin reload (load falls back to defaults on error).
+      try {
+        await modelSettings.load();
+      } catch (error) {
+        log(`health: model settings load failed: ${error?.message ?? error}`);
+      }
       let vision = null;
       try {
-        vision = await probeVisionCapability(ctx, resolveRoute(ctx, config));
+        vision = await probeVisionCapability(ctx, modelSettings.translationRoute(resolveRoute(ctx, config)));
       } catch (error) {
         vision = { error: String(error?.message ?? error).slice(0, 1000) };
       }
@@ -3546,6 +3774,12 @@ export function apply(ctx, rawConfig = {}) {
           namingEvents: ['naming'],
           // PT-15 §4.1: original-article access (bounded block + 4 tools).
           article: true,
+          // PT-16: the note-assistant model route + context budgets are
+          // configurable from the Model settings tab.
+          model: modelSettings.noteRoute(),
+          modelConfigurable: true,
+          contextBudgets: modelSettings.noteContextBudgets(),
+          turnTimeoutMinutes: Math.round(modelSettings.noteTurnTimeoutMs() / 60000),
         },
         // PT-15 §4.1: static descriptor of the note-scoped article access layer
         // (bounded per-turn block + four scope-local tools). Reads no document.
@@ -3554,7 +3788,7 @@ export function apply(ctx, rawConfig = {}) {
           docScoped: true,
           context: 'article-context',
           tools: [...ARTICLE_TOOL_NAMES],
-          budget: ARTICLE_CONTEXT_BUDGET_BYTES,
+          budget: modelSettings.noteContextBudgets().article,
           route: 'library/documents/:docId/article',
         },
         // B5: host-authoritative graph + snapshots + honest edge deltas.
@@ -3601,7 +3835,8 @@ export function apply(ctx, rawConfig = {}) {
           // selection block; `budget.edge` mirrors MAX_EDGE_CONTEXT_BYTES.
           context: {
             edgeInjection: 'edge-context',
-            budget: { graph: 5000, edge: MAX_EDGE_CONTEXT_BYTES },
+            // PT-16: live values from the Model settings tab (note context budgets).
+            budget: { ...modelSettings.noteContextBudgets() },
             snapshotRetention: 8,
           },
         },
@@ -3630,6 +3865,39 @@ export function apply(ctx, rawConfig = {}) {
           citations: '[ev:<id>]',
         },
         renderCheck: true,
+        // PT-16: live (non-sensitive) summary of the Model settings tab.
+        modelsApi: await (async () => {
+          const health = modelSettings.healthSummary();
+          let catalogCounts = health.catalog;
+          try {
+            const live = await modelSettings.catalog();
+            catalogCounts = {
+              available: live?.available !== false,
+              providers: Array.isArray(live?.providers) ? live.providers.length : 0,
+              models: Array.isArray(live?.providers)
+                ? live.providers.reduce((total, provider) => total
+                  + (Array.isArray(provider.models) ? provider.models.length : 0), 0)
+                : 0,
+            };
+          } catch (error) {
+            log(`health: model catalog unavailable: ${error?.message ?? error}`);
+          }
+          return {
+            version: 1,
+            configurable: true,
+            configFile: relativeWorkspacePath(path.join(stateRoot, 'model-config.json')),
+            translation: { ...health.translation },
+            notes: { ...health.notes },
+            catalog: catalogCounts,
+            apiKeys: {
+              supported: Boolean(ctx.get('credentials')),
+              providers: collectCatalogProviders(ctx).map((entry) => entry.provider),
+            },
+            // Static contract fields: `configured` reflects an explicit note
+            // model; `applied` is not tracked by the Host (turns report it).
+            noteModel: { configured: Boolean(modelSettings.noteRoute()?.provider), applied: false },
+          };
+        })(),
         toolTimeoutMs,
         // WORKBENCH-UX-03: one source of truth for the translation options the
         // console and the workbench initialize from (the per-task API keeps
@@ -3689,7 +3957,7 @@ export function apply(ctx, rawConfig = {}) {
         })(),
         // Reload probe for the universal-acceptance batch: HMR recomposition
         // must expose the current linked-package code generation.
-        codegen: 'v1.20.0-article-graph-ops',
+        codegen: 'v1.21.0-model-settings-platform',
         vision,
         tokenProtected: true,
       });
@@ -4510,7 +4778,7 @@ export function apply(ctx, rawConfig = {}) {
       // idempotent) so the UI/verifier can compare claim vs. reality.
       try {
         const note = await noteStore.get(docId, noteId, { includeDeleted: true });
-        const edgeContext = buildEdgeContext(note);
+        const edgeContext = buildEdgeContext(note, modelSettings.noteContextBudgets().edge);
         if (edgeContext) {
           parts.push(edgeContext.text);
           events.push({
@@ -4835,6 +5103,13 @@ export function apply(ctx, rawConfig = {}) {
                 // scope-local graph/evidence tools for this agent only.
                 contextProvider: () => notePromptContext(notesDocId, noteId, { mode, skill: requestedSkill, skills: requestedSkills }),
                 toolProvider: () => noteToolDefinitions(notesDocId, noteId),
+                // PT-16: apply the Model settings note-assistant model selection
+                // (null = follow the DSH default; the Host applies it once per
+                // distinct selection and reports the outcome additively).
+                modelProvider: async () => {
+                  await modelSettings.load().catch(() => null);
+                  return modelSettings.noteRoute();
+                },
               },
             );
             // B6: resolve [ev:<id>] citations against the document evidence tree.
@@ -4996,7 +5271,7 @@ export function apply(ctx, rawConfig = {}) {
         const article = await resolveDocumentArticle(articleDocId);
         const seed = await noteArticleSeed(articleDocId, articleNoteId);
         const segment = segmentForSeed(article.index, seed);
-        const context = buildArticleContext(article.index, segment, { budget: ARTICLE_CONTEXT_BUDGET_BYTES });
+        const context = buildArticleContext(article.index, segment, { budget: Math.max(1, modelSettings.noteContextBudgets().article) });
         return sendJson(res, 200, { ok: true, segment: { ...segment, context: context?.text ?? '' } });
       } catch (error) {
         return sendLibraryError(res, error);
@@ -5339,7 +5614,7 @@ export function apply(ctx, rawConfig = {}) {
       if (!extraction || !Array.isArray(extraction.blocks)) {
         return sendError(res, 409, 'job has no extraction.json yet');
       }
-      const route = resolveRoute(ctx, config);
+      const route = modelSettings.translationRoute(resolveRoute(ctx, config));
       const capability = await probeVisionCapability(ctx, route);
       if (!capability.supportsImage) {
         return sendJson(res, 200, {

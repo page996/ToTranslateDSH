@@ -349,8 +349,54 @@ if (!healthJson.ok || !healthJson.workspace) throw new Error('health payload mal
 if (healthJson.stageReasoning?.inlineRepair !== 'low') throw new Error('health misses the inline-stage reasoning budget');
 if (healthJson.usageAccounting !== true) throw new Error('health does not advertise usage accounting');
 if (healthJson.batchApi !== true) throw new Error('health does not advertise the batch API');
-if (healthJson.version !== '1.10.0') throw new Error(`health plugin version is ${healthJson.version}, expected 1.10.0`);
-if (healthJson.codegen !== 'v1.20.0-article-graph-ops') throw new Error(`health codegen is ${healthJson.codegen}`);
+if (healthJson.version !== '1.11.0') throw new Error(`health plugin version is ${healthJson.version}, expected 1.11.0`);
+if (healthJson.codegen !== 'v1.21.0-model-settings-platform') throw new Error(`health codegen is ${healthJson.codegen}`);
+// PT-16: Model settings surface is advertised and the settings file is state only.
+if (healthJson.modelsApi?.version !== 1 || healthJson.modelsApi?.configurable !== true || typeof healthJson.modelsApi?.apiKeys !== 'object') {
+  throw new Error(`health.modelsApi is malformed: ${JSON.stringify(healthJson.modelsApi)}`);
+}
+if (!String(healthJson.modelsApi?.configFile || '').endsWith('model-config.json')) throw new Error('health.modelsApi.configFile is wrong');
+if (healthJson.notesApi?.modelConfigurable !== true || !healthJson.notesApi?.contextBudgets) {
+  throw new Error('health.notesApi does not advertise the configurable model/context budgets');
+}
+// PT-16: Model settings routes. The mocked Host exposes no model catalog, so the
+// read reports it as unavailable, model routes are refused with a clear code and
+// numeric ranges are validated before anything is written.
+{
+  const modelAuth = { 'x-paper-translator-token': token };
+  const modelsGet = await callJson('GET', '/paper-translator/api/models', undefined, modelAuth);
+  if (modelsGet.status !== 200 || modelsGet.json?.ok !== true) {
+    throw new Error(`GET /models failed: ${modelsGet.status} ${modelsGet.body}`);
+  }
+  if (!modelsGet.json.settings?.translation || !modelsGet.json.settings?.notes || !modelsGet.json.catalog) {
+    throw new Error(`GET /models payload is malformed: ${modelsGet.body.slice(0, 400)}`);
+  }
+  if (modelsGet.json.catalog.unavailable !== true) {
+    throw new Error('the mocked Host has no model catalog, so GET /models must report it unavailable');
+  }
+  const badRange = await callJson('PUT', '/paper-translator/api/models', { translation: { batchChars: 5 } }, modelAuth);
+  if (badRange.status !== 400 || !Array.isArray(badRange.json?.errors) || !badRange.json.errors.length) {
+    throw new Error(`an out-of-range batchChars must be 400 with errors[], got ${badRange.status} ${badRange.body}`);
+  }
+  const badRoute = await callJson('PUT', '/paper-translator/api/models', {
+    notes: { provider: 'mock-provider', model: 'mock-model' },
+  }, modelAuth);
+  if (badRoute.status !== 400 || badRoute.json?.code !== 'models/catalog-unavailable') {
+    throw new Error(`a model route without a catalog must be 400 models/catalog-unavailable, got ${badRoute.status} ${badRoute.body}`);
+  }
+  const noKeyRef = await callJson('POST', '/paper-translator/api/models/api-key', {
+    provider: 'missing-provider',
+    apiKey: 'sk-test',
+  }, modelAuth);
+  if (noKeyRef.status !== 400 || noKeyRef.json?.code !== 'models/no-api-key-ref') {
+    throw new Error(`an API key for a provider without a declared ref must be 400 models/no-api-key-ref, got ${noKeyRef.status} ${noKeyRef.body}`);
+  }
+  const reset = await callJson('POST', '/paper-translator/api/models/reset', {}, modelAuth);
+  if (reset.status !== 200 || reset.json?.ok !== true) throw new Error(`POST /models/reset failed: ${reset.status} ${reset.body}`);
+  console.log('model settings routes (GET/catalog-unavailable/range/API-key ref guards/reset) ok');
+  // Leave no test-only model settings behind in the shared test workspace.
+  await fsp.rm(path.join(workspace, '.dsh-paper-translator', 'model-config.json'), { force: true });
+}
 if (healthJson.viewerState !== true) throw new Error('health does not advertise the viewer-state API');
 // PT-07 §C1: the active-view API is process-local (never persisted).
 if (healthJson.activeView?.apiVersion !== 1 || healthJson.activeView?.persistent !== false || healthJson.activeView?.scope !== 'process') {

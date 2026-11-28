@@ -64,14 +64,15 @@ function makeHost({
     cursor,
     durable: [],
     listeners: [],
-    prompts: [],
-    cancels: [],
+    prompts: [],    cancels: [],
     creates: [],
     logs: [],
     trace: [],
     frames: [],
+    modelSelections: [],
     promptImpl: prompt,
     cancelImpl: cancel,
+    selectModelImpl: null,
   };
 
   host.publish = (type, data, seq) => {
@@ -102,6 +103,12 @@ function makeHost({
       host.trace.push({ kind: 'cancel', request });
       if (host.cancelImpl) return host.cancelImpl(host, request);
       return { accepted: true };
+    },
+    // PT-16: note-assistant model selection seam (documented Host method).
+    async selectModel(request) {
+      host.modelSelections.push(request);
+      if (host.selectModelImpl) return host.selectModelImpl(host, request);
+      return { selected: { provider: request.provider, model: request.model, ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}) } };
     },
   };
   if (cursorApi) {
@@ -206,7 +213,10 @@ function watch(promise) {
   assert.equal(result.reason.kind, 'completed');
   assert.equal(result.toolCount, 1);
   assert.equal(result.usage.inputTokens, 7);
-  assert.deepEqual(Object.keys(result).sort(), ['accepted', 'reason', 'toolCount', 'usage'], 'the public result shape must stay unchanged');
+  // PT-16: `model` reports the optional note-assistant selection outcome
+  // (null when no explicit model route is configured).
+  assert.deepEqual(Object.keys(result).sort(), ['accepted', 'model', 'reason', 'toolCount', 'usage'], 'the public result shape must stay unchanged except the additive model outcome');
+  assert.equal(result.model, null, 'no modelProvider configured -> model outcome is null');
   const turnEnds = host.frames.filter((frame) => frame.type === 'turn-end');
   assert.equal(turnEnds.length, 1, 'exactly one accepted turn-end frame');
   assert.equal(turnEnds[0].reason.kind, 'completed');
@@ -394,5 +404,69 @@ function watch(promise) {
   assert.equal(host.frames.filter((frame) => frame.type === 'turn-end').length, 1);
 }
 
-console.log('test_note_sessions: PASS (stale turn/end + stale turn/start attribution, fresh turn settles, no-seq legacy fallback, timeout error-then-cancel/late-event/failure-log, abort cancel, composed context-prefix strip (skill/graph/edge/evidence any subset/order + real-user-text boundaries), non-comparable cursor fallback, cursor-less fallback)');
+/* PT-16: the configured note-assistant model is applied through
+ * `sessionController.selectModel` once per distinct selection; the same
+ * selection is cached, a changed one is re-applied, and a rejection is reported
+ * on the result without failing the turn. */
+{
+  const host = makeHost({ cursor: 10 });
+  let seq = 11;
+  host.promptImpl = async () => {
+    const startSeq = seq++;
+    const endSeq = seq++;
+    setTimeout(() => {
+      host.publish('turn/start', { turn: 1 }, startSeq);
+      host.publish('turn/end', { reason: { kind: 'completed' } }, endSeq);
+    }, 0);
+    return { accepted: true };
+  };
+  let selection = { provider: 'mock-provider', model: 'mock-model', reasoningEffort: 'low' };
+  const first = await send(host, 'turn with model', { modelProvider: async () => selection });
+  assert.equal(first.reason.kind, 'completed');
+  assert.equal(host.modelSelections.length, 1, 'the configured model must be selected once');
+  assert.deepEqual(host.modelSelections[0], {
+    sessionId: host.sessionId,
+    provider: 'mock-provider',
+    model: 'mock-model',
+    reasoningEffort: 'low',
+  });
+  assert.equal(first.model.applied, true);
+  assert.equal(first.model.selection.model, 'mock-model');
+
+  // Same selection: cached, no second Host call.
+  const second = await send(host, 'turn again', { modelProvider: async () => selection });
+  assert.equal(host.modelSelections.length, 1, 'an unchanged selection must not be re-sent');
+  assert.equal(second.model.cached, true);
+
+  // Changed selection: applied again.
+  selection = { provider: 'mock-provider', model: 'mock-model-2', reasoningEffort: '' };
+  const third = await send(host, 'turn with another model', { modelProvider: async () => selection });
+  assert.equal(host.modelSelections.length, 2);
+  assert.equal(host.modelSelections[1].model, 'mock-model-2');
+  assert.equal(host.modelSelections[1].reasoningEffort, undefined, 'an empty effort must be omitted');
+  assert.equal(third.model.applied, true);
+
+  // Rejection: the turn still completes and the outcome carries the error.
+  host.selectModelImpl = async () => { throw new Error('session/model-unavailable: mock'); };
+  selection = { provider: 'mock-provider', model: 'unavailable-model', reasoningEffort: '' };
+  const fourth = await send(host, 'turn after a rejected model', { modelProvider: async () => selection });
+  assert.equal(fourth.reason.kind, 'completed', 'a model-selection failure must not fail the turn');
+  assert.equal(fourth.model.applied, false);
+  assert.ok(String(fourth.model.error).includes('model-unavailable'), fourth.model.error);
+  assert.ok(host.logs.some((line) => line.includes('model selection failed')));
+}
+
+/* PT-16: the turn timeout may be a getter so Model settings changes apply
+ * without recreating the service; an expired getter still emits error+cancel. */
+{
+  const host = makeHost({ promptTimeoutMs: () => 25 });
+  const watched = watch(send(host, 'slow turn'));
+  await tick(120);
+  const result = await watched.promise;
+  assert.equal(result.reason.kind, 'timeout');
+  assert.equal(host.frames.filter((frame) => frame.type === 'error').length, 1);
+  assert.equal(host.cancels.length, 1, 'a timed-out turn is cancelled through the Host');
+}
+
+console.log('test_note_sessions: PASS (stale turn/end + stale turn/start attribution, fresh turn settles, no-seq legacy fallback, timeout error-then-cancel/late-event/failure-log, abort cancel, composed context-prefix strip (skill/graph/edge/evidence any subset/order + real-user-text boundaries), non-comparable cursor fallback, cursor-less fallback, PT-16 note model selection apply/cache/reapply/rejection + getter timeout)');
 process.exit(0);

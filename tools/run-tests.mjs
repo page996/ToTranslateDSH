@@ -54,6 +54,12 @@ const TESTS = [
   { file: 'tools/test_graph_ops.mjs' },
   { file: 'tools/test_note_naming.mjs' },
   { file: 'tools/test_notes_ui.mjs' },
+  // PT-16: model settings, model GUI and cross-platform candidate logic.
+  { file: 'tools/test_model_settings.mjs' },
+  { file: 'tools/test_models_ui.mjs' },
+  { file: 'tools/test_platform.mjs' },
+  // PT-16: vision request routing regression (session id forwarding).
+  { file: 'tools/test_vision_session.mjs' },
 ];
 
 const EXCLUDED = [

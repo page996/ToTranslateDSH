@@ -1,0 +1,160 @@
+# Platform support / 平台支持
+
+[Back to English README](../README.md) · [中文入口页](../README.zh-CN.md) · [Detailed reference](DETAIL.md) · [Environment](ENVIRONMENT.md)
+
+This plugin runs locally: Python (with PyMuPDF) extracts and renders the paper, and a
+Chromium-family browser prints the final PDF. Platform support therefore depends on what the
+machine provides, and it is described here in **evidence layers** instead of a binary
+supported/unsupported label.
+
+## Support matrix
+
+| Platform | Status | What is verified | Notes |
+|---|---|---|---|
+| Windows | **Verified** | Full pipeline on the maintainer's machine: DSH host, `python/env_probe.py` detection, PyMuPDF extraction, headless-Chrome PDF print, and the full mocked suite. | The reference platform. |
+| macOS | **CI-tested (mocked layer)** | Platform code paths are unit-tested; the mocked suite, static checks and the platform test run on the `macos-latest` GitHub Actions runner. | A real DSH GUI + PyMuPDF + headless-Chrome run has **not** been verified yet. |
+| Linux | **CI-tested (mocked layer)** | Same as macOS, run on the `ubuntu-latest` GitHub Actions runner. | A real DSH GUI + PyMuPDF + headless-Chrome run has **not** been verified yet. |
+
+The CI matrix proves platform branches and mocked behaviour only — it does not start DSH and does
+not run PyMuPDF or Chrome. It is not end-to-end evidence.
+
+## Runtime requirements
+
+| Requirement | Detail |
+|---|---|
+| Python | 3.8+ (3.10+ recommended). The plugin does not bundle an interpreter. |
+| PyMuPDF | `PyMuPDF>=1.24,<2` (`import fitz`). The **Environment** tab can install it into the plugin's private virtual environment. |
+| Chromium-family browser | Chrome / Edge / Chromium / Brave. Optional: without one, only HTML and Markdown are produced and the PDF step is skipped (degraded, never blocking). |
+| Fonts (optional) | If PDF output shows missing-glyph boxes, install Noto CJK or the system CJK fonts for your distribution. |
+
+The private virtual environment lives at `<workspace>/.dsh-paper-translator/python-env` by default
+and can be changed (`pythonEnvDir`) or replaced by an already-installed interpreter. Inside that
+environment the interpreter path is `Scripts\python.exe` on Windows and `bin/python` on
+macOS/Linux; pip is always invoked as `<python> -m pip install …`, so the POSIX layout works
+unchanged.
+
+## How to specify a path
+
+Explicit values always win over detection:
+
+- Plugin config: `pythonPath`, `chromePath`, `pythonEnvDir`, `pipMirror` (see
+  [ENVIRONMENT.md](ENVIRONMENT.md)).
+- Environment variables for the browser: `DSH_CHROME_PATH` (checked first) and `CHROME_PATH`.
+
+## Common install locations (reference, not exhaustive)
+
+These are the locations the plugin probes after `PATH`; install elsewhere and point
+`pythonPath` / `chromePath` at it if your setup differs.
+
+**Python**
+
+- Windows: `%LOCALAPPDATA%\Programs\Python\Python3*`, `%ProgramFiles%\Python\Python3*` (version
+  descending), then `C:\Python313` … `C:\Python310`.
+- macOS: `/opt/homebrew/bin/python3` (Apple Silicon Homebrew), `/usr/local/bin/python3` (Intel
+  Homebrew / python.org), `/usr/bin/python3` (Xcode Command Line Tools), `/opt/local/bin/python3`
+  (MacPorts), `/Library/Frameworks/Python.framework/Versions/3.13|3.12|3.11/bin/python3`.
+- Linux: `/usr/bin/python3`, `/usr/local/bin/python3`, `/bin/python3`, and versioned
+  `/usr/bin/python3.13|3.12|3.11|3.10`.
+
+**Chromium-family browser**
+
+- Windows: `C:\Program Files\Google\Chrome\Application\chrome.exe`,
+  `C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+  `%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe`, the same structure for Microsoft Edge,
+  `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`,
+  `C:\Program Files\Chromium\Application\chrome.exe`.
+- macOS: `/Applications/Google Chrome.app`, `/Applications/Microsoft Edge.app`,
+  `/Applications/Chromium.app`, `/Applications/Brave Browser.app` (executable under
+  `Contents/MacOS/<name>`), and the same apps under `$HOME/Applications`.
+- Linux: `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium`,
+  `/usr/bin/chromium-browser`, `/usr/bin/microsoft-edge`, `/usr/bin/brave-browser`,
+  `/opt/google/chrome/chrome`, `/snap/bin/chromium`.
+- Finally the plugin tries these names on `PATH`: `google-chrome`, `google-chrome-stable`,
+  `chromium`, `chromium-browser`, `chrome`, `msedge`, `microsoft-edge`, `brave-browser`.
+
+Python discovery order is: configured `pythonPath` → PATH command (`py`, `python` on Windows;
+`python3`, `python` on macOS/Linux) → the common locations above.
+
+## Environment self-check
+
+Open the plugin page → **Environment** tab and press recheck. The report is also available from
+`GET /paper-translator/api/env`. Useful fields when reporting a problem:
+
+- `platform` / `arch` — the OS and CPU architecture the Host runs on.
+- `python.path`, `python.version`, `python.source`, `python.isVenv` — which interpreter was found
+  and how.
+- `items` — one row per requirement (`python`, `pymupdf`, `chromium`, …) with `status`, `path`,
+  `source`, and for the browser `product`.
+- `install.mode` / `install.dir` / `install.venvPython` — where the plugin's virtual environment
+  is (or would be), in the platform's own path form.
+- `blocking` / `degraded` / `needsInstall` — what is currently missing and whether it blocks
+  translation.
+
+## Evidence and limits
+
+Three layers, from strongest to weakest:
+
+1. **Windows — verified end-to-end** on the maintainer's machine (DSH host, real interpreter
+   detection, PyMuPDF extraction, headless-Chrome PDF).
+2. **CI runners (macOS/Linux) — mocked layer** — unit tests, static checks and the mocked suite run
+   on `macos-latest` / `ubuntu-latest`. This proves the platform code paths, not a real run.
+3. **Real macOS/Linux runtime — not verified** — a real DSH installation with the plugin, the
+   Environment panel, PyMuPDF parsing and a headless-Chrome PDF has not been exercised. PDF
+   typography (fonts, line breaks, Chrome version differences) on those platforms is unverified.
+
+If you can test on macOS or Linux, a report with the following is enough to promote the platform
+to a stronger evidence layer:
+
+1. Output of `node tools/test_platform.mjs` and `PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs`.
+2. DSH version + plugin version, and the `platform` / `arch` fields from `GET /paper-translator/api/health`.
+3. The Environment panel report (or the JSON above): Python path/version, `install.venvPython`,
+   and the detected Chromium `product`.
+4. One extract → render → PDF run on a **non-private** PDF, with the generated `translated.pdf`
+   (or the failure log) attached.
+
+## Troubleshooting
+
+- **No Python found** — install Python 3.10+ (on macOS with Homebrew:
+  `brew install python@3.12`; or install the Xcode Command Line Tools; on Debian/Ubuntu:
+  `sudo apt install python3 python3-venv`), then press recheck.
+- **`python3 -m venv` fails** — Debian/Ubuntu need the `python3-venv` package; on some distributions
+  the `ensurepip` package is separate.
+- **No browser found** — install Chrome/Chromium/Edge/Brave, or set `chromePath` (or
+  `DSH_CHROME_PATH`). Linux containers need `--no-sandbox`, which the plugin already passes to the
+  print call.
+- **Missing CJK glyphs in the PDF** — install Noto CJK (for example `fonts-noto-cjk` on Debian/
+  Ubuntu) or the system CJK fonts; the renderer's font fallback looks at the platform font
+  directories.
+- **A custom Python (conda/pyenv/Homebrew prefix) is not detected** — set `pythonPath` explicitly;
+  the built-in candidate lists are common locations, not exhaustive.
+
+---
+
+## 平台支持（中文摘要）
+
+本插件在本地运行：Python（含 PyMuPDF）负责提取与渲染，Chromium 内核浏览器负责打印最终 PDF，因此
+平台支持取决于本机环境。支持状态按**证据层级**描述，不做“支持/不支持”的二元结论：
+
+| 平台 | 状态 | 已验证内容 |
+|---|---|---|
+| Windows | **已验证** | 维护者机器上的完整链路：DSH host、`env_probe.py` 探测、PyMuPDF 提取、无头 Chrome 输出 PDF，以及完整 mocked 测试套件。 |
+| macOS | **CI 测试（mocked 层）** | 平台分支有单元测试，mocked 套件、静态检查与平台测试在 GitHub Actions 的 `macos-latest` 上运行；真实 DSH + PyMuPDF + 无头 Chrome **尚未验证**。 |
+| Linux | **CI 测试（mocked 层）** | 与 macOS 相同，在 `ubuntu-latest` 上运行；真实 DSH + PyMuPDF + 无头 Chrome **尚未验证**。 |
+
+- 运行需求：Python 3.8+（推荐 3.10+）、PyMuPDF≥1.24（可在「环境」页一键安装缺失项）、Chromium 内核
+  浏览器（可选；缺失时只输出 HTML/Markdown，不阻断其他功能）。
+- 插件自建虚拟环境默认在 `<workspace>/.dsh-paper-translator/python-env`：Windows 内解释器为
+  `Scripts\python.exe`，macOS/Linux 为 `bin/python`；pip 统一以 `<python> -m pip install` 调用。
+- 覆盖方式：配置项 `pythonPath` / `chromePath` / `pythonEnvDir` / `pipMirror`，浏览器环境变量
+  `DSH_CHROME_PATH`（优先）与 `CHROME_PATH`。
+- 常见安装位置（通用候选、非穷举）：Python —— Windows 的 `%LOCALAPPDATA%\Programs\Python\Python3*`、
+  `%ProgramFiles%\Python\Python3*`、`C:\Python313…310`；macOS 的 Homebrew `/opt/homebrew/bin/python3`、
+  `/usr/local/bin/python3`、`/usr/bin/python3`、`/opt/local/bin/python3`、Python.framework；Linux 的
+  `/usr/bin/python3`、`/usr/local/bin/python3`、`/bin/python3` 及版本化路径。浏览器 —— Windows 的
+  Chrome/Edge/Brave/Chromium 安装目录；macOS 的 `/Applications/*.app`（`Contents/MacOS/...`）与
+  `$HOME/Applications`；Linux 的 `/usr/bin/google-chrome*`、`chromium*`、`microsoft-edge`、
+  `brave-browser`、`/opt/google/chrome/chrome`、`/snap/bin/chromium`，最后再尝试 PATH 命令名。
+- 排查：找不到 Python 时装 3.10+（macOS 用 Homebrew 或 Xcode CLT；Debian/Ubuntu 建 venv 需
+  `python3-venv`）；找不到浏览器时安装 Chrome/Chromium/Edge 或配置 `chromePath`；PDF 出现 CJK 方框时
+  安装 Noto CJK。自检入口：插件页 →「环境」→ 重新检测，报告中的 `python.path`/`python.version`/
+  `python.source`、`items` 里浏览器行的 `product`、`install.venvPython` 可直接贴进问题反馈。

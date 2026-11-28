@@ -1,12 +1,13 @@
 # Environment self-check / 环境自检
 
-This document describes how the plugin checks and prepares its runtime environment.
-The Chinese version comes first, followed by the English version.
+This document describes how the plugin checks and prepares its runtime environment. The Chinese
+version comes first, followed by the English version. Platform support and its evidence layers are
+described in [`PLATFORMS.md`](PLATFORMS.md).
 
 ## 环境自检（中文）
 
-插件不再内置任何与本机相关的路径。`pythonPath`、`chromePath`、`workspaceDir`
-默认都是空字符串，由插件在运行时自动探测；只有需要覆盖探测结果时才填写具体值。
+插件不再内置任何与本机相关的路径。`pythonPath`、`chromePath`、`workspaceDir` 默认都是空字符串，由
+插件在运行时自动探测；只有需要覆盖探测结果时才填写具体值。
 
 ### 检查时机与依赖清单
 
@@ -14,13 +15,13 @@ The Chinese version comes first, followed by the English version.
 
 | 依赖 | 要求 | 缺失时的结果 |
 | --- | --- | --- |
-| Python 解释器 | Python 3.8 及以上 | 阻断：无法开始翻译 |
+| Python 解释器 | Python 3.8 及以上（推荐 3.10+） | 阻断：无法开始翻译 |
 | PyMuPDF（`import fitz`） | 1.24 及以上 | 阻断：可在插件 Web UI 中安装 |
 | Chromium 系浏览器（Chrome / Edge / Chromium / Brave） | 用于无头 LaTeX HTML→PDF 打印 | 降级：仍产出 HTML 与 Markdown，跳过 PDF |
 
 其中 PyMuPDF 由插件 Web UI 直接安装；浏览器只影响最终 PDF，缺失时其余产物照常生成。
 
-### 安装目标
+### 安装目标与虚拟环境
 
 默认情况下，插件在工作区内创建私有虚拟环境：
 
@@ -28,19 +29,97 @@ The Chinese version comes first, followed by the English version.
 <workspace>/.dsh-paper-translator/python-env
 ```
 
-用户也可以改用已有的 Python 解释器（即“使用我已安装的 Python”），或指定一个
-自定义目录作为安装目标。安装时只安装缺失的包；已经满足的依赖不会被重复安装。
+虚拟环境内的解释器路径随平台不同：
+
+| 平台 | venv 内解释器 |
+| --- | --- |
+| Windows | `Scripts\python.exe` |
+| macOS / Linux | `bin/python` |
+
+pip 始终以 `<python> -m pip install …` 的形式调用（不是直接调用 `Scripts\pip.exe`），因此
+macOS/Linux 的 `bin/python` 可以直接使用。用户也可以改用已有的 Python 解释器（即“使用我已安装的
+Python”），或指定一个自定义目录作为安装目标。安装时只安装缺失的包；已经满足的依赖不会被重复安装。
+
+### Python 解释器探测顺序
+
+1. 配置项 `pythonPath`（显式指定时优先）。
+2. `PATH` 中的命令：Windows 为 `py`、`python`；macOS/Linux 为 `python3`、`python`。
+3. 各平台常见安装位置（通用候选，不是穷举）：
+   - **Windows**：`%LOCALAPPDATA%\Programs\Python\Python3*`、`%ProgramFiles%\Python\Python3*`
+     （版本号倒序），以及 `C:\Python313` … `C:\Python310`。
+   - **macOS**：`/opt/homebrew/bin/python3`（Apple Silicon Homebrew）、`/usr/local/bin/python3`
+     （Intel Homebrew / python.org）、`/usr/bin/python3`（Xcode Command Line Tools）、
+     `/opt/local/bin/python3`（MacPorts）、
+     `/Library/Frameworks/Python.framework/Versions/3.13|3.12|3.11/bin/python3`。
+   - **Linux**：`/usr/bin/python3`、`/usr/local/bin/python3`、`/bin/python3`，以及版本化的
+     `/usr/bin/python3.13|3.12|3.11|3.10`。
+4. 最后回退到插件自建的虚拟环境。
+
+### Chromium 浏览器探测顺序
+
+1. 配置项 `chromePath`。
+2. 环境变量 `DSH_CHROME_PATH`（优先）与 `CHROME_PATH`。
+3. 各平台常见安装位置（通用候选，不是穷举）：
+   - **Windows**：`C:\Program Files\Google\Chrome\Application\chrome.exe`、
+     `C:\Program Files (x86)\...`、`%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe`，同结构的
+     Microsoft Edge，`C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`、
+     `C:\Program Files\Chromium\Application\chrome.exe`。
+   - **macOS**：`/Applications/Google Chrome.app`、`/Applications/Microsoft Edge.app`、
+     `/Applications/Chromium.app`、`/Applications/Brave Browser.app`（可执行文件在
+     `Contents/MacOS/<name>`），以及 `$HOME/Applications` 下的同名 app。
+   - **Linux**：`/usr/bin/google-chrome`、`/usr/bin/google-chrome-stable`、`/usr/bin/chromium`、
+     `/usr/bin/chromium-browser`、`/usr/bin/microsoft-edge`、`/usr/bin/brave-browser`、
+     `/opt/google/chrome/chrome`、`/snap/bin/chromium`。
+4. 最后在 `PATH` 中依次尝试：`google-chrome`、`google-chrome-stable`、`chromium`、
+   `chromium-browser`、`chrome`、`msedge`、`microsoft-edge`、`brave-browser`。
+
+### 自检输出字段
+
+`python/env_probe.py` 在选定的解释器上输出一个 JSON，主要字段为：
+
+- `python`：`executable`、`version`、`isVenv`、`prefix`、`basePrefix`；
+- `modules`：`fitz`（PyMuPDF）等模块的 `ok` / `version`；
+- `pip`：`ok` / `version` / `detail`；
+- `ok`：整体是否满足插件要求。
+
+环境自检报告（Web UI 与 `GET /paper-translator/api/env`）在此基础上提供：
+
+- `platform` / `arch`、`checkedAt`；
+- `python`：`path`、`version`、`implementation`、`source`、`isVenv`；
+- `items`：逐项需求行（`python`、`pymupdf`、`chromium` 等），含 `level`（`blocking` /
+  `degraded`）、`status`、`path`、`source`，浏览器行还有 `product`；
+- `runtime`：`path`、`mode`、`envDir`、`isVenv`、`probeOk`、`modules`；
+- `install`：`mode`、`dir`、`dirIsDefault`、`managed`、`exists`、`venvPython`（按平台路径形式：
+  Windows 为 `Scripts\python.exe`，macOS/Linux 为 `bin/python`）；
+- `blocking` / `degraded` / `needsInstall`，以及当前镜像源 `mirror` / `mirrors`。
+
+### 界面中的位置
+
+论文工作台（控制台）→ 侧边栏 → **环境 / Environment** 标签页。
+只要有阻断级依赖缺失，顶栏就会出现警告横幅；此时点击翻译会被引导到该标签页，而不是直接失败。
+
+### 模型设置与 API Key
+
+侧边栏的 **模型 / Models** 标签页（与「环境」相邻）负责另一类运行时配置：翻译模型与随笔助手模型、
+推理强度、批处理/并发、随笔上下文预算，以及各服务商的 API Key。它与环境自检的分工是：
+
+- **环境** 决定“本机能不能跑”（Python、PyMuPDF、Chromium）；
+- **模型** 决定“调用哪个模型、用多少预算”，不修改本机依赖。
+
+设置保存在 `<workspace>/.dsh-paper-translator/model-config.json`，API Key 写入 DSH 凭据服务（不写
+日志、不回显）。完整字段、校验规则与 HTTP 接口见
+[`DETAIL.md` → Model settings and API keys](DETAIL.md#model-settings-and-api-keys)。
 
 ### 镜像源
 
-默认使用 PyPI；也可以选择镜像源，例如
-`https://pypi.tuna.tsinghua.edu.cn/simple`。
+默认使用 PyPI；也可以选择镜像源，例如 `https://pypi.tuna.tsinghua.edu.cn/simple`。
 
-### 在界面中的位置
+### 字体（PDF 回退渲染）
 
-论文工作台（控制台）→ 侧边栏 → **环境 / Environment** 标签页。
-只要有阻断级依赖缺失，顶栏就会出现警告横幅；此时点击翻译会被引导到该标签页，
-而不是直接失败。
+渲染器的字体回退会查找 Windows 字体目录、Linux 的 noto/arphic 字体目录与 `~/.fonts`、
+`~/.local/share/fonts`，以及 macOS 的 `/System/Library/Fonts` 与 `/Library/Fonts`。不同发行版的字体
+目录并不完全一致；如果 PDF 中出现 CJK 方框，建议安装 Noto CJK 字体（例如 Debian/Ubuntu 的
+`fonts-noto-cjk`）后重试。
 
 ### `cordis.patch.yml` 覆盖项（全部可选）
 
@@ -67,8 +146,8 @@ The Chinese version comes first, followed by the English version.
 ## Environment self-check (English)
 
 The plugin no longer ships any machine-specific paths. `pythonPath`, `chromePath` and
-`workspaceDir` default to empty strings and are auto-detected at runtime; set a value
-only to override the detection result.
+`workspaceDir` default to empty strings and are auto-detected at runtime; set a value only to
+override the detection result.
 
 ### When the check runs and what it covers
 
@@ -76,36 +155,116 @@ The dependency list below is checked before any translation starts:
 
 | Dependency | Requirement | When missing |
 | --- | --- | --- |
-| Python interpreter | Python 3.8+ | Blocking: translation cannot start |
+| Python interpreter | Python 3.8+ (3.10+ recommended) | Blocking: translation cannot start |
 | PyMuPDF (`import fitz`) | 1.24+ | Blocking: install it from the plugin Web UI |
 | Chromium-family browser (Chrome / Edge / Chromium / Brave) | Used for the headless LaTeX HTML→PDF pass | Degraded: HTML and Markdown are still produced, the PDF is skipped |
 
-PyMuPDF is installed from the plugin Web UI. The browser only affects the final PDF;
-without it the remaining outputs are produced as usual.
+PyMuPDF is installed from the plugin Web UI. The browser only affects the final PDF; without it the
+remaining outputs are produced as usual.
 
-### Install target
+### Install target and virtual environment
 
-By default the plugin creates a private virtual environment inside the plugin
-workspace:
+By default the plugin creates a private virtual environment inside the plugin workspace:
 
 ```
 <workspace>/.dsh-paper-translator/python-env
 ```
 
-The user may instead use an existing interpreter ("use the Python I already have") or
-choose a custom directory as the install target. Only missing packages are installed;
-already-satisfied dependencies are never reinstalled.
+The interpreter inside that environment depends on the platform:
+
+| Platform | Interpreter inside the venv |
+| --- | --- |
+| Windows | `Scripts\python.exe` |
+| macOS / Linux | `bin/python` |
+
+pip is always invoked as `<python> -m pip install …` (never by calling `Scripts\pip.exe`), so the
+POSIX `bin/python` layout works unchanged. The user may instead use an existing interpreter ("use
+the Python I already have") or choose a custom directory as the install target. Only missing
+packages are installed; already-satisfied dependencies are never reinstalled.
+
+### Python discovery order
+
+1. The `pythonPath` config value, when set.
+2. PATH commands: `py`, `python` on Windows; `python3`, `python` on macOS/Linux.
+3. Common install locations (reference, not exhaustive):
+   - **Windows**: `%LOCALAPPDATA%\Programs\Python\Python3*`, `%ProgramFiles%\Python\Python3*`
+     (version descending), then `C:\Python313` … `C:\Python310`.
+   - **macOS**: `/opt/homebrew/bin/python3` (Apple Silicon Homebrew), `/usr/local/bin/python3`
+     (Intel Homebrew / python.org), `/usr/bin/python3` (Xcode Command Line Tools),
+     `/opt/local/bin/python3` (MacPorts),
+     `/Library/Frameworks/Python.framework/Versions/3.13|3.12|3.11/bin/python3`.
+   - **Linux**: `/usr/bin/python3`, `/usr/local/bin/python3`, `/bin/python3`, and versioned
+     `/usr/bin/python3.13|3.12|3.11|3.10`.
+4. Finally the plugin's own virtual environment.
+
+### Chromium discovery order
+
+1. The `chromePath` config value.
+2. The `DSH_CHROME_PATH` (checked first) and `CHROME_PATH` environment variables.
+3. Common install locations (reference, not exhaustive):
+   - **Windows**: `C:\Program Files\Google\Chrome\Application\chrome.exe`,
+     `C:\Program Files (x86)\...`, `%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe`, the same
+     structure for Microsoft Edge, `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`,
+     `C:\Program Files\Chromium\Application\chrome.exe`.
+   - **macOS**: `/Applications/Google Chrome.app`, `/Applications/Microsoft Edge.app`,
+     `/Applications/Chromium.app`, `/Applications/Brave Browser.app` (executable under
+     `Contents/MacOS/<name>`), and the same apps under `$HOME/Applications`.
+   - **Linux**: `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium`,
+     `/usr/bin/chromium-browser`, `/usr/bin/microsoft-edge`, `/usr/bin/brave-browser`,
+     `/opt/google/chrome/chrome`, `/snap/bin/chromium`.
+4. Finally these names on `PATH`: `google-chrome`, `google-chrome-stable`, `chromium`,
+   `chromium-browser`, `chrome`, `msedge`, `microsoft-edge`, `brave-browser`.
+
+### Self-check output fields
+
+`python/env_probe.py` prints one JSON object for the selected interpreter, with these main fields:
+
+- `python`: `executable`, `version`, `isVenv`, `prefix`, `basePrefix`;
+- `modules`: `ok`/`version` for `fitz` (PyMuPDF) and the other modules;
+- `pip`: `ok` / `version` / `detail`;
+- `ok`: whether the interpreter satisfies the plugin requirements.
+
+The environment report (Web UI and `GET /paper-translator/api/env`) adds:
+
+- `platform` / `arch`, `checkedAt`;
+- `python`: `path`, `version`, `implementation`, `source`, `isVenv`;
+- `items`: one row per requirement (`python`, `pymupdf`, `chromium`, …) with `level` (`blocking` /
+  `degraded`), `status`, `path`, `source`, and `product` for the browser;
+- `runtime`: `path`, `mode`, `envDir`, `isVenv`, `probeOk`, `modules`;
+- `install`: `mode`, `dir`, `dirIsDefault`, `managed`, `exists`, `venvPython` (in the platform's path
+  form: `Scripts\python.exe` on Windows, `bin/python` on macOS/Linux);
+- `blocking` / `degraded` / `needsInstall`, plus the current mirror (`mirror` / `mirrors`).
+
+### Where to find it in the UI
+
+Paper workbench console → sidebar → **Environment / 环境** tab. As long as a blocking dependency is
+missing, a warning banner is shown in the top bar; the translate action then routes to that tab
+instead of failing.
+
+### Model settings and API keys
+
+The sidebar **Models / 模型** tab (next to Environment) configures a different runtime surface: the
+translation and note-assistant models, reasoning effort, batching/concurrency, note context budgets
+and provider API keys. The split is:
+
+- **Environment** decides whether this machine can run (Python, PyMuPDF, Chromium);
+- **Models** decides which model is called with which budget; it does not change local dependencies.
+
+Settings live in `<workspace>/.dsh-paper-translator/model-config.json`; API keys are written to the
+DSH credential store and are never logged or echoed. Full fields, validation rules and HTTP routes:
+[`DETAIL.md` → Model settings and API keys](DETAIL.md#model-settings-and-api-keys).
 
 ### Mirror selection
 
 PyPI is used by default. A mirror can be selected instead, for example
 `https://pypi.tuna.tsinghua.edu.cn/simple`.
 
-### Where to find it in the UI
+### Fonts (PDF fallback rendering)
 
-Paper workbench console → sidebar → **Environment / 环境** tab. As long as a blocking
-dependency is missing, a warning banner is shown in the top bar; the translate action
-then routes to that tab instead of failing.
+The renderer's font fallback looks at the Windows font directories, the Linux noto/arphic font
+directories, `~/.fonts` and `~/.local/share/fonts`, and macOS `/System/Library/Fonts` and
+`/Library/Fonts`. Font directories differ between distributions; if CJK glyphs render as boxes,
+install Noto CJK (for example `fonts-noto-cjk` on Debian/Ubuntu) and retry.
 
 ### `cordis.patch.yml` overrides (all optional)
 
@@ -125,5 +284,5 @@ Environment values saved from the Web UI are persisted in:
 
 ### Security note
 
-The plugin never runs arbitrary user-supplied pip specs; installs are limited to the
-plugin's own dependency manifest.
+The plugin never runs arbitrary user-supplied pip specs; installs are limited to the plugin's own
+dependency manifest.

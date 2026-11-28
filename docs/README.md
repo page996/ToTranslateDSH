@@ -1,29 +1,63 @@
 # Documentation / 文档
 
-This folder is the packaged documentation index for the Paper PDF Translator plugin. The complete
-reference is the repository [`README.md`](../README.md); the table below points at the section that
-answers each question.
+This folder is the packaged documentation for the Paper PDF Translator plugin. The repository
+root holds the landing pages; this index points at the document that answers each question.
 
 ## English
 
-| Topic | Where |
+| Document | What it covers |
 |---|---|
-| Install, first run and the npm scope of the package | [`README.md`](../README.md) → *Install / 安装* |
-| Product capabilities (extraction, translation, reader, notes, graph, skills, evidence) | [`README.md`](../README.md) → *What it does* |
-| Host state on disk (jobs, library, document workspaces, notes, graph, evidence) | [`README.md`](../README.md) → *Where things live* |
-| Host/console architecture | [`README.md`](../README.md) → *Architecture* |
-| HTTP API surface and the `health` contract | [`README.md`](../README.md) → *HTTP API surface* |
-| Bundle configuration (`targetLang`, `equationRepair`, `qaMode`, …) | [`README.md`](../README.md) → *Configuration* |
-| Job artifacts, quality gate and observability | [`README.md`](../README.md) → *Job outputs and observability* |
-| Authority/safety boundaries | [`README.md`](../README.md) → *Contracts and boundaries* |
-| Tests, repository hygiene and GitHub Actions CI/CD | [`README.md`](../README.md) → *Development, tests and CI* |
-| Environment self-check, Python/browser discovery, install target, mirrors | [`ENVIRONMENT.md`](ENVIRONMENT.md) |
-| Known limitations | [`README.md`](../README.md) → *Known limitations* |
+| [`../README.md`](../README.md) | Landing page: formal description, install, 60-second quick start, feature highlights, models entry, platform matrix, documentation links. |
+| [`../README.zh-CN.md`](../README.zh-CN.md) | The same landing page in Simplified Chinese. |
+| [`DETAIL.md`](DETAIL.md) | Full reference: capability detail, architecture, HTTP API surface, configuration, data directory layout, contracts and boundaries, reference markers, platforms, known limitations, development/tests/CI. |
+| [`DETAIL.zh.md`](DETAIL.zh.md) | 完整中文参考（与 `DETAIL.md` 结构一致）。 |
+| [`PLATFORMS.md`](PLATFORMS.md) | Platform support matrix and evidence layers, runtime requirements, interpreter/browser discovery order, common install locations, how to submit macOS/Linux evidence, troubleshooting. |
+| [`ENVIRONMENT.md`](ENVIRONMENT.md) | Environment self-check: dependency list, install target, virtual-environment layout, mirrors, overrides, fonts and security notes. |
+
+Quick pointers:
+
+- Install, first run and the npm scope of the package → [`../README.md`](../README.md) → *Install*.
+- Product capabilities (extraction, translation, reader, notes, graph, evidence, skills) →
+  [`DETAIL.md`](DETAIL.md) → *Contents*.
+- Host state on disk (jobs, library, document workspaces, notes, graph, evidence) →
+  [`DETAIL.md`](DETAIL.md) → *Data directory layout*.
+- Host/console architecture → [`DETAIL.md`](DETAIL.md) → *Architecture*.
+- HTTP API surface and the `health` contract → [`DETAIL.md`](DETAIL.md) → *HTTP API surface*.
+- Bundle configuration (`targetLang`, `equationRepair`, `qaMode`, …) →
+  [`DETAIL.md`](DETAIL.md) → *Configuration*.
+- Model settings and provider API keys → [`DETAIL.md`](DETAIL.md) → *Model settings and API keys*.
+- Platform support and evidence layers → [`PLATFORMS.md`](PLATFORMS.md).
+- Environment self-check, Python/browser discovery, install target, mirrors →
+  [`ENVIRONMENT.md`](ENVIRONMENT.md).
+- Known limitations → [`DETAIL.md`](DETAIL.md) → *Known limitations*.
 
 ## 中文
 
-本目录是插件随包发布的文档索引。完整功能、HTTP API、配置项、开发与 CI 说明见仓库根目录的
-[`README.md`](../README.md)；环境自检（Python、浏览器、虚拟环境与 pip 镜像源）见
-[`ENVIRONMENT.md`](ENVIRONMENT.md)。
+本目录是插件随包发布的文档索引。仓库根目录是入口页，本索引说明每个问题应该查哪份文档。
+
+| 文档 | 内容 |
+|---|---|
+| [`../README.zh-CN.md`](../README.zh-CN.md) | 中文入口页：正式简介、安装、60 秒快速开始、功能要点、模型入口、平台矩阵与文档导航。 |
+| [`../README.md`](../README.md) | 同一入口页的英文版。 |
+| [`DETAIL.zh.md`](DETAIL.zh.md) | 完整中文参考：功能细节、架构、HTTP API、配置、数据目录、契约边界、引用标记、平台、已知限制、开发与 CI。 |
+| [`DETAIL.md`](DETAIL.md) | 同一参考的英文版。 |
+| [`PLATFORMS.md`](PLATFORMS.md) | 平台支持矩阵与证据层级、运行需求、解释器/浏览器探测顺序、常见安装位置、如何提供 macOS/Linux 证据、排查。 |
+| [`ENVIRONMENT.md`](ENVIRONMENT.md) | 环境自检：依赖清单、安装目标、虚拟环境结构、镜像源、覆盖项、字体与安全说明。 |
+
+快速定位：
+
+- 安装、首次运行与包名 → [`../README.zh-CN.md`](../README.zh-CN.md) → *安装*。
+- 功能细节（提取、翻译、阅读器、随笔、关系图、证据、技能）→
+  [`DETAIL.zh.md`](DETAIL.zh.md) → *目录*。
+- 宿主磁盘状态（任务、素材库、文档工作区、随笔、关系图、证据）→
+  [`DETAIL.zh.md`](DETAIL.zh.md) → *数据目录结构*。
+- 宿主/控制台架构 → [`DETAIL.zh.md`](DETAIL.zh.md) → *架构*。
+- HTTP API 与 `health` 契约 → [`DETAIL.zh.md`](DETAIL.zh.md) → *HTTP API 一览*。
+- bundle 配置（`targetLang`、`equationRepair`、`qaMode` 等）→
+  [`DETAIL.zh.md`](DETAIL.zh.md) → *配置*。
+- 模型设置与服务商 API Key → [`DETAIL.zh.md`](DETAIL.zh.md) → *模型设置与 API Key*。
+- 平台支持与证据层级 → [`PLATFORMS.md`](PLATFORMS.md)。
+- 环境自检、Python/浏览器探测、安装目标与镜像源 → [`ENVIRONMENT.md`](ENVIRONMENT.md)。
+- 已知限制 → [`DETAIL.zh.md`](DETAIL.zh.md) → *已知限制*。
 
 协作流程、验收记录与决策文档属于开发工作区，不随 npm 包发布，也不在本目录中。
