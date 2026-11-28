@@ -503,17 +503,31 @@
 
 .dr-s {
   border-radius: 2px;
-  transition: background-color 0.1s ease, box-shadow 0.1s ease;
 }
 
+/* PT-17 §4.1 (P4): the highlight band must stay inside the sentence's own line
+ * and never tint the letters of the neighbouring lines. A plain inline
+ * `background` paints the whole inline content box (font ascent + descent),
+ * which overflows `--dr-lh` values as small as 1.0 in Latin-fidelity blocks, and
+ * the old inset 1px box-shadow grew the painted box by another 2px. Paint a
+ * 0.95em band centred on the text instead: no vertical padding, no vertical
+ * box-shadow, no-repeat, and clone so every wrapped fragment gets its own
+ * line-local band. Body line-height / typography is deliberately untouched. */
 .dr-s.dr-hot {
-  background: var(--dr-hot);
-  box-shadow: inset 0 0 0 1px var(--dr-hot-edge);
+  background-image: linear-gradient(var(--dr-hot), var(--dr-hot));
 }
 
 .dr-s.dr-active {
-  background: var(--dr-active);
-  box-shadow: inset 0 0 0 1px var(--dr-active-edge);
+  background-image: linear-gradient(var(--dr-active), var(--dr-active));
+}
+
+.dr-s.dr-hot,
+.dr-s.dr-active {
+  background-repeat: no-repeat;
+  background-size: 100% 0.95em;
+  background-position: 0 50%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .dr-s.dr-approx {
@@ -527,11 +541,20 @@
 }
 
 mark.dr-quote-hl {
-  background: var(--dr-quote);
+  /* PT-17 §4.1 (P4): same line-local band as the sentence highlight. The old
+   * `padding: 0 1px` + 1px box-shadow ring painted above/below the glyphs and
+   * covered the previous line's letters; the UA `mark` background-color is
+   * cancelled so only the 0.95em band is visible. */
+  background-color: transparent;
+  background-image: linear-gradient(var(--dr-quote), var(--dr-quote));
+  background-repeat: no-repeat;
+  background-size: 100% 0.95em;
+  background-position: 0 50%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   color: inherit;
-  padding: 0 1px;
+  padding: 0;
   border-radius: 2px;
-  box-shadow: 0 0 0 1px rgba(183, 132, 34, 0.22);
 }
 
 /* ------------------------------------------------------------- empty state */

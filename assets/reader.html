@@ -8,7 +8,7 @@
 <title>Paper Reader</title>
 <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css">
 <!-- PT-06 shared dual-pane document renderer (structure-preserving compare view). -->
-<link rel="stylesheet" href="./doc-reader.css?v=20261128-pt15">
+<link rel="stylesheet" href="./doc-reader.css?v=20261129-pt17">
 <style>
 /* ==========================================================================
    Paper Translator · bilingual reader + marginalia
@@ -565,12 +565,20 @@ pre.code-block code { font-family: inherit; font-size: inherit; white-space: pre
 }
 
 /* quote highlight */
+/* PT-17 P4: paint the quote mark as a line-local band (0.95em, centred) with no
+   vertical padding / box-shadow, so it can never cover the previous line's
+   letters. Keep in sync with assets/doc-reader.css mark.dr-quote-hl. */
 mark.quote-hl {
-  background: #f7dfae;
+  background-color: transparent;
+  background-image: linear-gradient(#f7dfae, #f7dfae);
+  background-repeat: no-repeat;
+  background-size: 100% 0.95em;
+  background-position: 0 50%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   color: inherit;
-  padding: 0 1px;
+  padding: 0;
   border-radius: 2px;
-  box-shadow: 0 0 0 1px rgba(183, 132, 34, 0.22);
 }
 .block.is-quote-target { border-radius: 6px; }
 .pin-gutter { display: none; }
@@ -1355,6 +1363,11 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
     <label class="zoom-item" title="Source size"><span data-i18n="srcZoom">原文</span><input id="zoom-src" type="range" min="80" max="160" step="10" value="100"></label>
     <label class="zoom-item" title="Translation size"><span data-i18n="tgtZoom">译文</span><input id="zoom-tgt" type="range" min="80" max="160" step="10" value="100"></label>
   </div>
+  <!-- PT-17 §4.2: auto-align toggle (same localStorage key as the workbench:
+       pt.readerAutoAlign). Off = hover only highlights, double-click aligns. -->
+  <div class="seg" id="auto-align-seg" role="group" aria-label="Auto-align">
+    <button id="auto-align-toggle" type="button" aria-pressed="false" data-i18n="autoAlign" data-i18n-title="autoAlignHint">自动对齐</button>
+  </div>
   <div class="seg" id="lang-seg" role="group" aria-label="Interface language">
     <button id="lang-zh" type="button" aria-pressed="true">中文</button>
     <button id="lang-en" type="button" aria-pressed="false">EN</button>
@@ -1544,7 +1557,7 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
 
 <script src="/paper-translator/assets/katex/katex.min.js"></script>
 <script src="/paper-translator/assets/katex/contrib/auto-render.min.js"></script>
-<script src="./doc-reader.js?v=20261128-pt15"></script>
+<script src="./doc-reader.js?v=20261129-pt17"></script>
 <script>
 /* =============================================================================
  * Paper Translator reader / marginalia application
@@ -1579,6 +1592,8 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
   const LANG_STORAGE_KEY = 'pt-reader-lang';
   // Renderer-owned split ratio (contract §6/§7); the renderer persists it.
   const SPLIT_STORAGE_KEY = 'pt.readerSplit';
+  // PT-17 §4.2: shared with the workbench toggle; '1' = hover auto-alignment on.
+  const AUTO_ALIGN_STORAGE_KEY = 'pt.readerAutoAlign';
   // ReaderModelV2 is required: v1 payloads get a readable error state.
   const READER_VERSION = 2;
   const WIDE_QUERY = '(min-width: 1080px)';
@@ -1605,6 +1620,8 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
       compareToggle: '对照',
       srcZoom: '原文',
       tgtZoom: '译文',
+      autoAlign: '自动对齐',
+      autoAlignHint: '双击句子把两栏对齐到同一位置；开启后悬停句子也会自动对齐',
       notes: '笔记模式',
       print: '打印',
       dismiss: '关闭通知',
@@ -1767,6 +1784,8 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
       compareToggle: 'Compare',
       srcZoom: 'Source',
       tgtZoom: 'Translation',
+      autoAlign: 'Auto-align',
+      autoAlignHint: 'Double-click a sentence to align both panes; when on, hovering also aligns automatically',
       notes: 'Notes',
       print: 'Print',
       dismiss: 'Dismiss notice',
@@ -2743,6 +2762,8 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
     compareOn: true,
     zoomSrc: 100,
     zoomTgt: 100,
+    // PT-17 §4.2: hover auto-alignment preference (persisted in localStorage).
+    autoAlign: false,
     lang: 'zh',
     langExplicit: false,
     sidebarVisible: true,
@@ -2812,6 +2833,7 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
     els.modeCompare = byId('mode-compare');
     els.modeNotes = byId('mode-notes');
     els.compareToggle = byId('compare-toggle');
+    els.autoAlignToggle = byId('auto-align-toggle');
     els.zoomSrc = byId('zoom-src');
     els.zoomTgt = byId('zoom-tgt');
     els.langZh = byId('lang-zh');
@@ -3994,6 +4016,18 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
     return 0.5;
   }
 
+  /** PT-17 §4.2: read the shared auto-align preference (default off). */
+  function readSavedAutoAlign() {
+    try {
+      const raw = localStorage.getItem(AUTO_ALIGN_STORAGE_KEY);
+      return raw === '1' || raw === 'true';
+    } catch { return false; }
+  }
+
+  function persistAutoAlign(value) {
+    try { localStorage.setItem(AUTO_ALIGN_STORAGE_KEY, value ? '1' : '0'); } catch { /* ignore */ }
+  }
+
   /** Renderer UI strings in the reader's current interface language.
    *  Frozen i18n keys (Lead 2026-11-03): formula, formulaHint, untranslated,
    *  untranslatedHint, sourceOnly, translationOnly, splitterTitle,
@@ -4036,6 +4070,22 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
     callDocApi('setLang', [uiLang()]);
   }
 
+  /** PT-17 §4.2: mirror the auto-align preference on the toolbar toggle. */
+  function updateAutoAlignUi() {
+    if (!els.autoAlignToggle) return;
+    els.autoAlignToggle.setAttribute('aria-pressed', String(Boolean(state.autoAlign)));
+  }
+
+  /** PT-17 §4.2: update state, persist, reflect on the toggle and forward to the
+   *  mounted renderer. Double-click alignment works regardless of this flag. */
+  function setAutoAlign(next, persist) {
+    state.autoAlign = Boolean(next);
+    if (persist) persistAutoAlign(state.autoAlign);
+    updateAutoAlignUi();
+    if (state.docView) callDocApi('setAutoAlign', [state.autoAlign]);
+    return state.autoAlign;
+  }
+
   function destroyDocView() {
     teardownOverlayObserver();
     const lib = docApi();
@@ -4073,6 +4123,7 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
         split: readSavedSplit(),
         storageKey: SPLIT_STORAGE_KEY,
         i18n: rendererI18n(),
+        autoAlign: Boolean(state.autoAlign),
         className: 'pt-reader-doc'
       });
     } catch (error) {
@@ -5179,6 +5230,7 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
     applyLangToDom(document);
     updateModeButtons();
     updateLangButtons();
+    updateAutoAlignUi();
     updateSidebar();
     renderNotice();
     applyLangToRenderer();
@@ -5462,6 +5514,9 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
     if (els.compareToggle) {
       els.compareToggle.addEventListener('click', () => setCompareOn(!state.compareOn));
     }
+    if (els.autoAlignToggle) {
+      els.autoAlignToggle.addEventListener('click', () => setAutoAlign(!state.autoAlign, true));
+    }
     if (els.zoomSrc) {
       els.zoomSrc.addEventListener('input', () => setZoomValue('src', els.zoomSrc.value));
     }
@@ -5630,12 +5685,16 @@ body.mode-notes .dr-block.has-notes { box-shadow: -2px 0 0 0 var(--accent-soft);
   async function boot() {
     grabElements();
     readParams();
+    // PT-17 §4.2: restore the persisted auto-align preference before mounting so
+    // the renderer starts with the right hover behaviour.
+    state.autoAlign = readSavedAutoAlign();
     document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
     applyLangToDom(document);
     bindEvents();
     void updateChatMode();
     updateModeButtons();
     updateLangButtons();
+    updateAutoAlignUi();
     updateSidebar();
     if (state.mock) {
       els.mockBadge.hidden = false;

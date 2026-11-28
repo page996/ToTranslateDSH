@@ -81,16 +81,20 @@ const dict = ui.DICT;
 const tEn = (key) => (dict.en[key] !== undefined ? dict.en[key] : key);
 
 /* -------------------------------------------------------------- fixtures */
+/*
+ * PT-17 fixture: budgets mix 0 (= unlimited) and explicit caps so one render
+ * exercises both the checked and unchecked "Unlimited" controls.
+ */
 const SAMPLE_SETTINGS = {
   translation: {
     provider: 'opencode', model: 'gpt-x', reasoningEffort: 'high',
-    batchChars: 7000, batchBlocks: 6, concurrency: 4,
-    stageReasoning: { glossary: 'off', translate: '', equation: 'low', qa: 'max' },
+    batchChars: 70000, batchBlocks: 60, concurrency: 4,
+    stageReasoning: { glossary: '', translate: '', equation: 'low', qa: 'max' },
   },
   notes: {
     provider: 'other', model: 'm1', reasoningEffort: 'low',
-    context: { graph: 1, edge: 2, article: 3, attachments: 4 },
-    turnTimeoutMinutes: 20,
+    context: { graph: 0, edge: 200000, article: 1000, attachments: 0 },
+    turnTimeoutMinutes: 0,
   },
 };
 
@@ -132,25 +136,32 @@ const SAMPLE_DATA = {
       apiKey: { configured: false, source: '', writable: true, ref: 'OTHER_API_KEY' },
     },
   ],
-  // Real Host shape: lib/model-settings' MODEL_LIMITS (nested sections, and a
-  // per-block context range). Kept in the fixture so rendering matches the Host.
+  // Real Host shape: lib/model-settings' MODEL_LIMITS (nested sections, per-block
+  // context ranges, 0 = unlimited, plus the generous presets).
   limits: {
     translation: {
-      batchChars: { min: 1000, max: 20000, default: 6000 },
-      batchBlocks: { min: 1, max: 20, default: 8 },
-      concurrency: { min: 1, max: 10, default: 5 },
+      batchChars: { min: 0, max: 1000000, default: 0 },
+      batchBlocks: { min: 0, max: 1000, default: 0 },
+      concurrency: { min: 1, max: 32, default: 8 },
     },
     notes: {
       context: {
-        graph: { min: 0, max: 100000, default: 5000 },
-        edge: { min: 0, max: 100000, default: 4000 },
-        article: { min: 0, max: 100000, default: 2200 },
-        attachments: { min: 0, max: 100000, default: 1200 },
+        graph: { min: 0, max: 1000000, default: 0 },
+        edge: { min: 0, max: 1000000, default: 0 },
+        article: { min: 0, max: 1000000, default: 0 },
+        attachments: { min: 0, max: 1000000, default: 0 },
       },
-      turnTimeoutMinutes: { min: 1, max: 60, default: 10 },
+      turnTimeoutMinutes: { min: 0, max: 1440, default: 0 },
     },
-    reasoningEfforts: ['off', 'low', 'high', 'max'],
+    reasoningEfforts: ['', 'low', 'high', 'max'],
     stages: ['glossary', 'translate', 'equation', 'qa'],
+    presets: {
+      translation: { batchChars: 60000, batchBlocks: 100, concurrency: 8 },
+      notes: {
+        context: { graph: 200000, edge: 200000, article: 200000, attachments: 100000 },
+        turnTimeoutMinutes: 120,
+      },
+    },
   },
 };
 
@@ -194,6 +205,7 @@ function renderPanel(overrides) {
     onModelChange: (...args) => calls.push(['model', ...args]),
     onStageChange: (...args) => calls.push(['stage', ...args]),
     onToggleStage: (...args) => calls.push(['toggleStage', ...args]),
+    onPreset: (...args) => calls.push(['preset', ...args]),
     onApiKeyProvider: (...args) => calls.push(['keyProvider', ...args]),
     onApiKeyValue: (...args) => calls.push(['keyValue', ...args]),
     onSave: (...args) => calls.push(['save', ...args]),
@@ -228,10 +240,15 @@ assert.ok(source.includes("type: 'password'"), 'the API-key input must be a pass
 assert.ok(source.includes("autoComplete: 'new-password'"), 'the API-key input must not be autofilled by the browser');
 // The panel styles live in the existing <style> block and reuse theme tokens
 // (no new CSS file / no external dependency).
-for (const marker of ['.pt-models{', '.pt-models-section{', '.pt-models-grid{', '.pt-models-badge.ok{', '.pt-models-errors{']) {
+for (const marker of [
+  '.pt-models{', '.pt-models-section{', '.pt-models-grid{', '.pt-models-badge.ok{', '.pt-models-errors{',
+  '.pt-models-budget-row{', '.pt-models-check{', '.pt-models-preset-row{',
+]) {
   assert.ok(source.includes(marker), `client.js CSS is missing ${marker}`);
 }
 assert.ok(!source.includes('<link rel="stylesheet"'), 'the model panel must not add an external stylesheet');
+// PT-17 §3.3 wiring: the panel receives the preset handler from Page.
+assert.ok(source.includes('onPreset: applyModelsPreset'), 'the sidebar must pass the preset handler to ModelPanel');
 
 assert.deepEqual(plain(ui.MODELS_API), {
   root: '/paper-translator/api/models',
@@ -261,7 +278,7 @@ assert.ok((source.match(/void refreshHealth\(\);/g) || []).length >= 2, 'save/re
 {
   const zhKeys = Object.keys(dict['zh-CN']).filter((key) => key.startsWith('models'));
   const enKeys = Object.keys(dict.en).filter((key) => key.startsWith('models'));
-  assert.ok(zhKeys.length >= 55, `expected at least 55 models* keys, saw ${zhKeys.length}`);
+  assert.ok(zhKeys.length >= 60, `expected at least 60 models* keys, saw ${zhKeys.length}`);
   assert.equal(zhKeys.length, enKeys.length, 'ZH/EN models* dictionaries must have the same key count');
   for (const key of zhKeys) {
     assert.equal(typeof dict.en[key], 'string', `missing EN translation for ${key}`);
@@ -275,10 +292,12 @@ assert.ok((source.match(/void refreshHealth\(\);/g) || []).length >= 2, 'save/re
   for (const key of [
     'models', 'modelsTitle', 'modelsSub', 'modelsTranslation', 'modelsNotes', 'modelsApiKeys',
     'modelsProvider', 'modelsModel', 'modelsReasoning', 'modelsDefault', 'modelsFollowDsh',
+    'modelsEffortLow', 'modelsEffortHigh', 'modelsEffortMax', 'modelsEffortReported',
     'modelsStage', 'modelsStageGlossary', 'modelsStageTranslate', 'modelsStageEquation', 'modelsStageQa',
     'modelsBatchChars', 'modelsBatchBlocks', 'modelsConcurrency', 'modelsRange',
+    'modelsUnlimited', 'modelsPreset', 'modelsPresetHint',
     'modelsNotesHint', 'modelsContext', 'modelsContextGraph', 'modelsContextEdge',
-    'modelsContextArticle', 'modelsContextAttachments', 'modelsTurnTimeout',
+    'modelsContextArticle', 'modelsContextAttachments', 'modelsTurnTimeout', 'modelsTurnTimeoutHint',
     'modelsKeyProvider', 'modelsKeySave', 'modelsKeyClear', 'modelsKeyPlaceholder',
     'modelsKeyConfigured', 'modelsKeyMissing', 'modelsKeyReadOnly', 'modelsKeyNoKeyNeeded',
     'modelsKeyUnavailable', 'modelsKeyUnknown', 'modelsKeySource', 'modelsKeyRef',
@@ -288,6 +307,10 @@ assert.ok((source.match(/void refreshHealth\(\);/g) || []).length >= 2, 'save/re
   ]) {
     assert.ok(dict['zh-CN'][key] && dict.en[key], `dictionary key ${key} is missing`);
   }
+  // PT-17: the four reasoning tiers are labelled in both dictionaries.
+  assert.equal(dict.en.modelsEffortLow, 'Low');
+  assert.equal(dict.en.modelsEffortHigh, 'High');
+  assert.equal(dict.en.modelsEffortMax, 'Max');
 }
 assert.equal(ui.modelsLocalized({ zh: '中文', en: 'English' }, 'zh-CN'), '中文');
 assert.equal(ui.modelsLocalized({ zh: '中文', en: 'English' }, 'en'), 'English');
@@ -301,23 +324,24 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   assert.deepEqual(plain(draft), {
     translation: {
       provider: 'opencode', model: 'gpt-x', reasoningEffort: 'high',
-      batchChars: '7000', batchBlocks: '6', concurrency: '4',
-      stageReasoning: { glossary: 'off', translate: '', equation: 'low', qa: 'max' },
+      batchChars: '70000', batchBlocks: '60', concurrency: '4',
+      stageReasoning: { glossary: '', translate: '', equation: 'low', qa: 'max' },
     },
     notes: {
       provider: 'other', model: 'm1', reasoningEffort: 'low',
-      context: { graph: '1', edge: '2', article: '3', attachments: '4' },
-      turnTimeoutMinutes: '20',
+      context: { graph: '0', edge: '200000', article: '1000', attachments: '0' },
+      turnTimeoutMinutes: '0',
     },
   });
 
-  // Missing/corrupt settings fall back to the documented defaults.
+  // Missing/corrupt settings fall back to the documented defaults: 0 = unlimited
+  // for every budget, concurrency 8.
   const fallback = ui.modelsDraftFromSettings(null);
-  assert.equal(fallback.translation.batchChars, '6000');
-  assert.equal(fallback.translation.batchBlocks, '8');
-  assert.equal(fallback.translation.concurrency, '5');
-  assert.equal(fallback.notes.turnTimeoutMinutes, '10');
-  assert.deepEqual(plain(fallback.notes.context), { graph: '5000', edge: '4000', article: '2200', attachments: '1200' });
+  assert.equal(fallback.translation.batchChars, '0');
+  assert.equal(fallback.translation.batchBlocks, '0');
+  assert.equal(fallback.translation.concurrency, '8');
+  assert.equal(fallback.notes.turnTimeoutMinutes, '0');
+  assert.deepEqual(plain(fallback.notes.context), { graph: '0', edge: '0', article: '0', attachments: '0' });
   assert.deepEqual(plain(fallback.translation.stageReasoning), { glossary: '', translate: '', equation: '', qa: '' });
 
   // Malformed numbers never leak NaN/undefined into a controlled input.
@@ -325,11 +349,25 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
     translation: { batchChars: 'abc', batchBlocks: null, concurrency: '3' },
     notes: { context: { graph: 'x' }, turnTimeoutMinutes: undefined },
   });
-  assert.equal(corrupt.translation.batchChars, '6000');
-  assert.equal(corrupt.translation.batchBlocks, '8');
+  assert.equal(corrupt.translation.batchChars, '0');
+  assert.equal(corrupt.translation.batchBlocks, '0');
   assert.equal(corrupt.translation.concurrency, '3');
-  assert.equal(corrupt.notes.context.graph, '5000');
-  assert.equal(corrupt.notes.turnTimeoutMinutes, '10');
+  assert.equal(corrupt.notes.context.graph, '0');
+  assert.equal(corrupt.notes.turnTimeoutMinutes, '0');
+
+  // PT-17 migration: legacy 'off'/'default' efforts render as the default tier.
+  const legacyEfforts = ui.modelsDraftFromSettings({
+    translation: { reasoningEffort: 'off', stageReasoning: { glossary: 'OFF', translate: 'default', equation: 'low' } },
+    notes: { reasoningEffort: 'Default' },
+  });
+  assert.equal(legacyEfforts.translation.reasoningEffort, '');
+  assert.equal(legacyEfforts.notes.reasoningEffort, '');
+  assert.deepEqual(plain(legacyEfforts.translation.stageReasoning), {
+    glossary: '', translate: '', equation: 'low', qa: '',
+  });
+  assert.equal(ui.modelsEffortText('off'), '');
+  assert.equal(ui.modelsEffortText('default'), '');
+  assert.equal(ui.modelsEffortText('MAX'), 'max');
 
   assert.deepEqual(plain(ui.modelsDraftFromResponse({ settings: SAMPLE_SETTINGS })), plain(draft));
   assert.deepEqual(plain(ui.modelsDraftFromResponse(null)), plain(fallback));
@@ -368,8 +406,10 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   // Stage overrides are independent of provider/model resets when unchanged.
   const stageChanged = ui.modelsWithStage(draft, 'translate', 'max');
   assert.equal(stageChanged.translation.stageReasoning.translate, 'max');
-  assert.equal(stageChanged.translation.stageReasoning.glossary, 'off');
-  assert.equal(ui.modelsWithStage(draft, 'bogus', 'off'), draft);
+  assert.equal(stageChanged.translation.stageReasoning.glossary, '');
+  assert.equal(ui.modelsWithStage(draft, 'bogus', 'low'), draft);
+  // A legacy 'off' stage value normalizes to the default tier, never stored raw.
+  assert.equal(ui.modelsWithStage(draft, 'equation', 'off').translation.stageReasoning.equation, '');
 
   // Immutability: helpers never mutate their input.
   assert.deepEqual(plain(draft), plain(ui.modelsDraftFromSettings(SAMPLE_SETTINGS)));
@@ -382,18 +422,27 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   const baseline = ui.modelsDraftSignature(draft);
   assert.equal(ui.modelsIsDirty(draft, baseline), false);
 
-  const edited = ui.modelsSetPath(draft, 'translation.batchChars', '8000');
-  assert.equal(edited.translation.batchChars, '8000');
+  const edited = ui.modelsSetPath(draft, 'translation.batchChars', '80000');
+  assert.equal(edited.translation.batchChars, '80000');
   assert.equal(ui.modelsIsDirty(edited, baseline), true);
 
   // Numeric text with the same value is not a real edit (no false dirty).
-  assert.equal(ui.modelsIsDirty(ui.modelsSetPath(draft, 'translation.batchChars', '07000'), baseline), false);
-  assert.equal(ui.modelsIsDirty(ui.modelsSetPath(draft, 'notes.context.graph', '1'), baseline), false);
+  assert.equal(ui.modelsIsDirty(ui.modelsSetPath(draft, 'translation.batchChars', '070000'), baseline), false);
+  assert.equal(ui.modelsIsDirty(ui.modelsSetPath(draft, 'notes.context.graph', '0'), baseline), false);
+  assert.equal(ui.modelsIsDirty(ui.modelsSetPath(draft, 'notes.context.edge', '200000'), baseline), false);
+
+  // 0 = unlimited is a real, serializable state: re-checking "Unlimited" on a
+  // capped field, or clearing a cap, flips the dirty flag.
+  assert.equal(ui.modelsValueUnlimited('0'), true);
+  assert.equal(ui.modelsValueUnlimited(''), true);
+  assert.equal(ui.modelsValueUnlimited('200000'), false);
+  assert.equal(ui.modelsIsDirty(ui.modelsSetPath(draft, 'notes.context.edge', '0'), baseline), true);
+  assert.equal(ui.modelsIsDirty(ui.modelsSetPath(draft, 'notes.context.graph', '200000'), baseline), true);
 
   // Nested paths create new nodes and keep the previous draft intact.
-  const nested = ui.modelsSetPath(draft, 'notes.context.attachments', '0');
-  assert.equal(nested.notes.context.attachments, '0');
-  assert.equal(draft.notes.context.attachments, '4');
+  const nested = ui.modelsSetPath(draft, 'notes.context.article', '0');
+  assert.equal(nested.notes.context.article, '0');
+  assert.equal(draft.notes.context.article, '1000');
 
   assert.equal(ui.modelsSetPath(draft, '', 'x'), draft);
   assert.equal(ui.modelsSetPath(draft, 'missing.path', 'x'), draft);
@@ -407,13 +456,13 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   assert.deepEqual(plain(payload), {
     translation: {
       provider: 'opencode', model: 'gpt-x', reasoningEffort: 'high',
-      batchChars: 7000, batchBlocks: 6, concurrency: 4,
-      stageReasoning: { glossary: 'off', translate: '', equation: 'low', qa: 'max' },
+      batchChars: 70000, batchBlocks: 60, concurrency: 4,
+      stageReasoning: { glossary: '', translate: '', equation: 'low', qa: 'max' },
     },
     notes: {
       provider: 'other', model: 'm1', reasoningEffort: 'low',
-      context: { graph: 1, edge: 2, article: 3, attachments: 4 },
-      turnTimeoutMinutes: 20,
+      context: { graph: 0, edge: 200000, article: 1000, attachments: 0 },
+      turnTimeoutMinutes: 0,
     },
   });
   // Only the two contract groups are sent; numbers are numbers.
@@ -429,13 +478,95 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   // Invalid numeric text is forwarded verbatim so the Host can report a 400.
   const invalid = ui.modelsDraftToPayload(ui.modelsSetPath(draft, 'translation.concurrency', 'lots'));
   assert.equal(invalid.translation.concurrency, 'lots');
-  // An emptied number field means 0 (the Host range check rejects it visibly).
+  // An emptied number field means 0 = unlimited.
   const emptied = ui.modelsDraftToPayload(ui.modelsSetPath(draft, 'translation.batchChars', ''));
   assert.equal(emptied.translation.batchChars, 0);
   // Empty provider/model/reasoning stay empty strings ("follow default").
   const defaulted = ui.modelsDraftToPayload(ui.modelsDraftFromSettings(null));
   assert.equal(defaulted.translation.provider, '');
   assert.equal(defaulted.notes.reasoningEffort, '');
+  // PT-17 defaults serialize as 0 (unlimited) / concurrency 8.
+  assert.deepEqual(plain({
+    batchChars: defaulted.translation.batchChars,
+    batchBlocks: defaulted.translation.batchBlocks,
+    concurrency: defaulted.translation.concurrency,
+    context: defaulted.notes.context,
+    turnTimeoutMinutes: defaulted.notes.turnTimeoutMinutes,
+    stageReasoning: defaulted.translation.stageReasoning,
+  }), {
+    batchChars: 0,
+    batchBlocks: 0,
+    concurrency: 8,
+    context: { graph: 0, edge: 0, article: 0, attachments: 0 },
+    turnTimeoutMinutes: 0,
+    stageReasoning: { glossary: '', translate: '', equation: '', qa: '' },
+  });
+  // A legacy 'off' effort never reaches the Host as an unknown tier.
+  const legacyPayload = ui.modelsDraftToPayload(ui.modelsDraftFromSettings({
+    translation: { reasoningEffort: 'off' }, notes: { reasoningEffort: 'default' },
+  }));
+  assert.equal(legacyPayload.translation.reasoningEffort, '');
+  assert.equal(legacyPayload.notes.reasoningEffort, '');
+}
+
+/* ======================================================= generous presets */
+
+{
+  const draft = ui.modelsDraftFromSettings(SAMPLE_SETTINGS);
+
+  // Host-advertised presets are what the two buttons apply.
+  const presets = ui.modelsPresetsOf(SAMPLE_DATA);
+  assert.deepEqual(plain(presets), plain(ui.MODELS_PRESET_FALLBACK));
+  assert.deepEqual(plain(ui.modelsPresetsOf(null)), plain(ui.MODELS_PRESET_FALLBACK));
+
+  // 'batch' preset: batchChars/batchBlocks/concurrency (60000/100/8).
+  const batch = ui.modelsApplyPreset(draft, 'batch', presets);
+  assert.equal(batch.translation.batchChars, '60000');
+  assert.equal(batch.translation.batchBlocks, '100');
+  assert.equal(batch.translation.concurrency, '8');
+  // …and the route fields are untouched.
+  assert.equal(batch.translation.provider, 'opencode');
+  assert.equal(batch.translation.model, 'gpt-x');
+  const batchPayload = ui.modelsDraftToPayload(batch);
+  assert.deepEqual(plain({
+    batchChars: batchPayload.translation.batchChars,
+    batchBlocks: batchPayload.translation.batchBlocks,
+    concurrency: batchPayload.translation.concurrency,
+  }), { batchChars: 60000, batchBlocks: 100, concurrency: 8 });
+
+  // 'notes' preset: four context budgets + the 120 min timeout.
+  const notes = ui.modelsApplyPreset(draft, 'notes', presets);
+  assert.deepEqual(plain(notes.notes.context), {
+    graph: '200000', edge: '200000', article: '200000', attachments: '100000',
+  });
+  assert.equal(notes.notes.turnTimeoutMinutes, '120');
+  assert.equal(notes.notes.provider, 'other', 'the notes route is untouched');
+  const notesPayload = ui.modelsDraftToPayload(notes);
+  assert.deepEqual(plain(notesPayload.notes.context), {
+    graph: 200000, edge: 200000, article: 200000, attachments: 100000,
+  });
+  assert.equal(notesPayload.notes.turnTimeoutMinutes, 120);
+
+  // A fresh (missing-file) draft presets from the fallback values.
+  const fromDefaults = ui.modelsDraftToPayload(ui.modelsApplyPreset(ui.modelsDraftFromSettings(null), 'batch'));
+  assert.deepEqual(plain({
+    batchChars: fromDefaults.translation.batchChars,
+    batchBlocks: fromDefaults.translation.batchBlocks,
+    concurrency: fromDefaults.translation.concurrency,
+  }), { batchChars: 60000, batchBlocks: 100, concurrency: 8 });
+
+  // The host report wins over the fallback; an unknown kind is a no-op.
+  const hostPresets = ui.modelsApplyPreset(draft, 'batch', {
+    translation: { batchChars: 12345, batchBlocks: 7, concurrency: 9 },
+  });
+  assert.equal(hostPresets.translation.batchChars, '12345');
+  assert.equal(hostPresets.translation.concurrency, '9');
+  assert.equal(ui.modelsApplyPreset(draft, 'bogus', presets), draft);
+  assert.deepEqual(plain(ui.modelsPresetsOf({ limits: { presets: { translation: { batchChars: 999 } } } }).translation), {
+    batchChars: 999,
+    batchBlocks: ui.MODELS_PRESET_FALLBACK.translation.batchBlocks,
+    concurrency: ui.MODELS_PRESET_FALLBACK.translation.concurrency,
+  });
 }
 
 /* ============================================================ api-key badge */
@@ -506,7 +637,7 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   const missing = ui.modelsViewModel(null);
   assert.equal(missing.unavailable, true);
   assert.deepEqual(plain(missing.catalogProviders), []);
-  assert.deepEqual(plain(missing.limits.batchChars), { min: 1000, max: 20000, step: 100 });
+  assert.deepEqual(plain(missing.limits.batchChars), { min: 0, max: 1000000, step: 100 });
   assert.equal(ui.modelsViewModel({ unavailable: true, message: 'HTTP 404' }).message, 'HTTP 404');
   // A present-but-unavailable Host catalog (no live catalog service) degrades
   // with the Host-provided reason instead of showing empty dropdowns.
@@ -541,24 +672,33 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   });
   assert.deepEqual(plain(limits.batchChars), { min: 100, max: 200, step: 100 });
   assert.deepEqual(plain(limits.concurrency), { min: 2, max: 4, step: 1 });
-  assert.deepEqual(plain(ui.modelsLimitsOf(null).concurrency), { min: 1, max: 10, step: 1 });
+  assert.deepEqual(plain(ui.modelsLimitsOf(null).concurrency), { min: 1, max: 32, step: 1 });
   // Flat legacy context range applies to every block; missing ranges fall back
-  // to the Host bound (100000 bytes, not an arbitrary client number).
-  assert.deepEqual(plain(ui.modelsLimitsOf(null).context.graph), { min: 0, max: 100000, step: 100 });
+  // to the Host bound (1000000 bytes, not an arbitrary client number).
+  assert.deepEqual(plain(ui.modelsLimitsOf(null).context.graph), { min: 0, max: 1000000, step: 100 });
+  assert.deepEqual(plain(ui.modelsLimitsOf(null).batchChars), { min: 0, max: 1000000, step: 100 });
+  assert.deepEqual(plain(ui.modelsLimitsOf(null).turnTimeoutMinutes), { min: 0, max: 1440, step: 1 });
   const flatContext = ui.modelsLimitsOf({ limits: { context: { min: 0, max: 65536 } } });
   assert.deepEqual(plain(flatContext.context.attachments), { min: 0, max: 65536, step: 100 });
 
   // Host MODEL_LIMITS shape: nested translation/notes sections, per-block
   // context ranges (lib/model-settings.js is the source of truth).
   const hostLimits = ui.modelsLimitsOf(SAMPLE_DATA);
-  assert.deepEqual(plain(hostLimits.batchChars), { min: 1000, max: 20000, step: 100 });
-  assert.deepEqual(plain(hostLimits.batchBlocks), { min: 1, max: 20, step: 1 });
-  assert.deepEqual(plain(hostLimits.concurrency), { min: 1, max: 10, step: 1 });
-  assert.deepEqual(plain(hostLimits.context.graph), { min: 0, max: 100000, step: 100 });
-  assert.deepEqual(plain(hostLimits.turnTimeoutMinutes), { min: 1, max: 60, step: 1 });
+  assert.deepEqual(plain(hostLimits.batchChars), { min: 0, max: 1000000, step: 100 });
+  assert.deepEqual(plain(hostLimits.batchBlocks), { min: 0, max: 1000, step: 1 });
+  assert.deepEqual(plain(hostLimits.concurrency), { min: 1, max: 32, step: 1 });
+  assert.deepEqual(plain(hostLimits.context.graph), { min: 0, max: 1000000, step: 100 });
+  assert.deepEqual(plain(hostLimits.turnTimeoutMinutes), { min: 0, max: 1440, step: 1 });
+  assert.deepEqual(plain(hostLimits.presets), {
+    translation: { batchChars: 60000, batchBlocks: 100, concurrency: 8 },
+    notes: {
+      context: { graph: 200000, edge: 200000, article: 200000, attachments: 100000 },
+      turnTimeoutMinutes: 120,
+    },
+  });
   const perBlock = ui.modelsLimitsOf({ limits: { notes: { context: { edge: { min: 0, max: 5000 } } } } });
   assert.deepEqual(plain(perBlock.context.edge), { min: 0, max: 5000, step: 100 });
-  assert.deepEqual(plain(perBlock.context.graph), { min: 0, max: 100000, step: 100 });
+  assert.deepEqual(plain(perBlock.context.graph), { min: 0, max: 1000000, step: 100 });
 
   const modelsFor = ui.modelsModelsFor(SAMPLE_DATA, 'opencode').map((model) => model.id);
   assert.deepEqual(plain(modelsFor), ['gpt-x', 'gpt-y']);
@@ -579,31 +719,59 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   assert.equal(rendered.byId('pt-models-reasoning').props.value, 'high');
   assert.deepEqual(plain(optionValues(rendered.byId('pt-models-provider'))), ['', 'opencode', 'other']);
   assert.deepEqual(plain(optionValues(rendered.byId('pt-models-model'))), ['', 'gpt-x', 'gpt-y']);
-  assert.deepEqual(plain(optionValues(rendered.byId('pt-models-reasoning'))), ['', 'low', 'high']);
-  assert.equal(rendered.byId('pt-models-batch-chars').props.value, '7000');
-  assert.equal(rendered.byId('pt-models-batch-chars').props.min, 1000);
-  assert.equal(rendered.byId('pt-models-batch-chars').props.max, 20000);
-  assert.equal(rendered.byId('pt-models-batch-blocks').props.value, '6');
+  // PT-17 §3.3: four tiers, regardless of what the model advertises.
+  assert.deepEqual(plain(optionValues(rendered.byId('pt-models-reasoning'))), ['', 'low', 'high', 'max']);
+  assert.deepEqual(plain(optionValues(rendered.byId('pt-models-notes-reasoning'))), ['', 'low', 'high', 'max']);
+
+  assert.equal(rendered.byId('pt-models-batch-chars').props.value, '70000');
+  assert.equal(rendered.byId('pt-models-batch-chars').props.min, 0);
+  assert.equal(rendered.byId('pt-models-batch-chars').props.max, 1000000);
+  assert.equal(rendered.byId('pt-models-batch-chars').props.disabled, false);
+  assert.equal(rendered.byId('pt-models-batch-chars-unlimited').props.checked, false);
+  assert.equal(rendered.byId('pt-models-batch-blocks').props.value, '60');
+  assert.equal(rendered.byId('pt-models-batch-blocks').props.min, 0);
+  assert.equal(rendered.byId('pt-models-batch-blocks').props.max, 1000);
   assert.equal(rendered.byId('pt-models-concurrency').props.value, '4');
+  assert.equal(rendered.byId('pt-models-concurrency').props.min, 1);
+  assert.equal(rendered.byId('pt-models-concurrency').props.max, 32);
+  assert.equal(rendered.byId('pt-models-concurrency-unlimited'), null, 'concurrency is a parallelism setting, not a budget');
   assert.equal(rendered.byId('pt-models-notes-provider').props.value, 'other');
   assert.equal(rendered.byId('pt-models-notes-model').props.value, 'm1');
   assert.equal(rendered.byId('pt-models-notes-reasoning').props.value, 'low');
-  assert.equal(rendered.byId('pt-models-context-graph').props.value, '1');
+
+  // A 0 budget renders checked "Unlimited" and disables the numeric input;
+  // a positive budget renders the opposite.
+  assert.equal(rendered.byId('pt-models-context-graph').props.value, '0');
   assert.equal(rendered.byId('pt-models-context-graph').props.min, 0);
-  assert.equal(rendered.byId('pt-models-context-graph').props.max, 100000);
-  assert.equal(rendered.byId('pt-models-context-edge').props.value, '2');
-  assert.equal(rendered.byId('pt-models-context-article').props.value, '3');
-  assert.equal(rendered.byId('pt-models-context-attachments').props.value, '4');
-  assert.equal(rendered.byId('pt-models-turn-timeout').props.value, '20');
-  assert.equal(rendered.byId('pt-models-turn-timeout').props.min, 1);
-  assert.equal(rendered.byId('pt-models-turn-timeout').props.max, 60);
+  assert.equal(rendered.byId('pt-models-context-graph').props.max, 1000000);
+  assert.equal(rendered.byId('pt-models-context-graph').props.disabled, true);
+  assert.equal(rendered.byId('pt-models-context-graph-unlimited').props.checked, true);
+  assert.equal(rendered.byId('pt-models-context-edge').props.value, '200000');
+  assert.equal(rendered.byId('pt-models-context-edge').props.disabled, false);
+  assert.equal(rendered.byId('pt-models-context-edge-unlimited').props.checked, false);
+  assert.equal(rendered.byId('pt-models-context-article').props.value, '1000');
+  assert.equal(rendered.byId('pt-models-context-attachments').props.value, '0');
+  assert.equal(rendered.byId('pt-models-context-attachments').props.disabled, true);
+  assert.equal(rendered.byId('pt-models-context-attachments-unlimited').props.checked, true);
+  assert.equal(rendered.byId('pt-models-turn-timeout').props.value, '0');
+  assert.equal(rendered.byId('pt-models-turn-timeout').props.min, 0);
+  assert.equal(rendered.byId('pt-models-turn-timeout').props.max, 1440);
+  assert.equal(rendered.byId('pt-models-turn-timeout').props.disabled, true);
+  assert.equal(rendered.byId('pt-models-turn-timeout-unlimited').props.checked, true);
+
+  // "Generous preset" buttons exist for both budget groups.
+  assert.ok(rendered.byId('pt-models-preset-batch'), 'the translation batch preset button must render');
+  assert.ok(rendered.byId('pt-models-preset-notes'), 'the notes budget preset button must render');
+  assert.ok(rendered.texts.join('\n').includes(tEn('modelsPreset')), 'the preset label must render');
 
   // Effective route summary + range hints are rendered from host data.
   const text = rendered.texts.join('\n');
   assert.ok(text.includes(tEn('modelsEffective')), 'the effective-route summary must render');
   assert.ok(text.includes('opencode/gpt-x'), 'the effective translation route must render');
-  assert.ok(text.includes(tEn('modelsRange').replace('{min}', '1000').replace('{max}', '20000')));
+  assert.ok(text.includes(tEn('modelsRange').replace('{min}', '0').replace('{max}', '1000000')));
   assert.ok(text.includes(tEn('modelsNotesHint')));
+  // Reported efforts are a hint, not a filter (fixture declares low/high only).
+  assert.ok(text.includes(tEn('modelsEffortReported').replace('{efforts}', 'low, high')));
 
   // API key section: configured badge, ref and source, password input only.
   assert.ok(rendered.byClass('pt-models-badge').some((badge) => badge.props.children === tEn('modelsKeyConfigured')));
@@ -619,12 +787,31 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   assert.equal(rendered.byId('pt-models-save').props.disabled, true);
   assert.equal(renderPanel({ dirty: true }).byId('pt-models-save').props.disabled, false);
 
-  // Event wiring: selects/inputs call the semantic handler props.
+  // A fresh default draft shows every budget as unlimited and concurrency 8.
+  const defaulted = renderPanel({ draft: ui.modelsDraftFromSettings(null) });
+  for (const id of [
+    'pt-models-batch-chars', 'pt-models-batch-blocks',
+    'pt-models-context-graph', 'pt-models-context-edge',
+    'pt-models-context-article', 'pt-models-context-attachments',
+    'pt-models-turn-timeout',
+  ]) {
+    assert.equal(defaulted.byId(id).props.value, '0', `${id} default value is 0`);
+    assert.equal(defaulted.byId(id + '-unlimited').props.checked, true, `${id} is unlimited by default`);
+  }
+  assert.equal(defaulted.byId('pt-models-concurrency').props.value, '8');
+
+  // Event wiring: selects/inputs/checkboxes/presets call the semantic handlers.
   rendered.byId('pt-models-provider').props.onChange({ target: { value: 'other' } });
   rendered.byId('pt-models-model').props.onChange({ target: { value: 'gpt-y' } });
   rendered.byId('pt-models-reasoning').props.onChange({ target: { value: 'low' } });
-  rendered.byId('pt-models-batch-chars').props.onChange({ target: { value: '8000' } });
-  rendered.byId('pt-models-context-graph').props.onChange({ target: { value: '0' } });
+  rendered.byId('pt-models-notes-reasoning').props.onChange({ target: { value: 'max' } });
+  rendered.byId('pt-models-batch-chars').props.onChange({ target: { value: '80000' } });
+  rendered.byId('pt-models-batch-chars-unlimited').props.onChange({ target: { checked: true } });
+  rendered.byId('pt-models-context-edge-unlimited').props.onChange({ target: { checked: false } });
+  rendered.byId('pt-models-context-graph').props.onChange({ target: { value: '5000' } });
+  rendered.byId('pt-models-turn-timeout-unlimited').props.onChange({ target: { checked: false } });
+  rendered.byId('pt-models-preset-batch').props.onClick();
+  rendered.byId('pt-models-preset-notes').props.onClick();
   rendered.byId('pt-models-key-provider').props.onChange({ target: { value: 'other' } });
   rendered.byId('pt-models-key-input').props.onChange({ target: { value: 'sk-typed' } });
   rendered.byId('pt-models-stage-toggle').props.onClick();
@@ -636,8 +823,16 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
     ['provider', 'translation', 'other'],
     ['model', 'translation', 'gpt-y'],
     ['field', 'translation.reasoningEffort', 'low'],
-    ['field', 'translation.batchChars', '8000'],
-    ['field', 'notes.context.graph', '0'],
+    ['field', 'notes.reasoningEffort', 'max'],
+    ['field', 'translation.batchChars', '80000'],
+    // Checking "Unlimited" stores the literal 0.
+    ['field', 'translation.batchChars', '0'],
+    // Unchecking seeds the generous preset instead of a confusing small cap.
+    ['field', 'notes.context.edge', '200000'],
+    ['field', 'notes.context.graph', '5000'],
+    ['field', 'notes.turnTimeoutMinutes', '120'],
+    ['preset', 'batch'],
+    ['preset', 'notes'],
     ['keyProvider', 'other'],
     ['keyValue', 'sk-typed'],
     ['toggleStage'],
@@ -653,11 +848,11 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   assert.ok(text.includes(tEn('modelsStageHint')));
   const expanded = renderPanel({ stageOpen: true });
   assert.equal(expanded.byId('pt-models-stage-toggle').props['aria-expanded'], 'true');
-  assert.equal(expanded.byId('pt-models-stage-glossary').props.value, 'off');
+  assert.equal(expanded.byId('pt-models-stage-glossary').props.value, '');
   assert.equal(expanded.byId('pt-models-stage-translate').props.value, '');
   assert.equal(expanded.byId('pt-models-stage-equation').props.value, 'low');
   assert.equal(expanded.byId('pt-models-stage-qa').props.value, 'max');
-  assert.deepEqual(plain(optionValues(expanded.byId('pt-models-stage-qa'))), ['', 'off', 'low', 'high', 'max']);
+  assert.deepEqual(plain(optionValues(expanded.byId('pt-models-stage-qa'))), ['', 'low', 'high', 'max']);
 }
 
 /* ============================================== panel: 400 errors rendering */

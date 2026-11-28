@@ -32,6 +32,8 @@
   // these localStorage keys are preferences / invalidation hints only.
   var TRANSLATE_OPTS_KEY = 'pt.translateOpts';        // {targetLang,maxTerms} shared with the console
   var SIDEBAR_COLLAPSED_KEY = 'pt.wbSidebarCollapsed'; // '1' when the sidebar is collapsed
+  // PT-17 §4.2: shared with reader.html; '1' = hover auto-alignment on.
+  var AUTO_ALIGN_STORAGE_KEY = 'pt.readerAutoAlign';
   var SYNC_CHANNEL_NAME = 'paper-translator';          // cross-window invalidation channel
   var SYNC_KINDS = ['library', 'jobs', 'settings', 'skills', 'translate-prefs', 'view'];
   // PT-07 §C3: poll the host active view while this window is visible. It is a
@@ -52,6 +54,8 @@
       viewEmptyText: '在 Harness 插件的论文视窗中打开论文后，这里会自动同步。',
       retry: '重试',
       compare: '对照',
+      autoAlign: '自动对齐',
+      autoAlignHint: '双击句子对齐两栏；开启后悬停句子也会自动对齐',
       refresh: '刷新',
       translate: '翻译这篇',
       translating: '翻译中…',
@@ -427,6 +431,8 @@
       viewEmptyText: 'Open a paper in the Harness plugin paper view; this window syncs automatically.',
       retry: 'Retry',
       compare: 'Compare',
+      autoAlign: 'Auto-align',
+      autoAlignHint: 'Double-click a sentence to align both panes; when on, hovering also aligns automatically',
       refresh: 'Refresh',
       translate: 'Translate',
       translating: 'Translating…',
@@ -834,6 +840,7 @@
     // compare-v2 view was mounted into the toolbar. The container keeps the
     // historical id `#wb-compare`; the toggle is `#wb-compare-toggle`.
     compare: document.getElementById('wb-compare-toggle'),
+    autoAlign: document.getElementById('wb-auto-align'),
     zoomSrc: document.getElementById('wb-zoom-src'),
     zoomSrcVal: document.getElementById('wb-zoom-src-val'),
     zoomTgt: document.getElementById('wb-zoom-tgt'),
@@ -982,6 +989,8 @@
     // what makes the console's "open in bilingual reader" reliably work.
     compareExplicit: params.has('compare'),
     compare: params.get('compare') === '0' ? false : true,
+    // PT-17 §4.2: hover auto-alignment preference (shared localStorage key).
+    autoAlign: readAutoAlign(),
     doc: null,
     job: null,
     filesDocId: '',
@@ -1691,6 +1700,7 @@
         mode: state.compare ? 'compare' : 'single',
         zoomSrc: state.zoomSrc,
         zoomTarget: state.zoomTgt,
+        autoAlign: state.autoAlign,
         i18n: {
           formula: t('compareFormulaBadge'),
           formulaHint: t('compareFormulaFailed'),
@@ -1761,6 +1771,14 @@
     if (els.zoomTgt) els.zoomTgt.value = String(state.zoomTgt);
     setText(els.zoomSrcVal, state.zoomSrc + '%');
     setText(els.zoomTgtVal, state.zoomTgt + '%');
+    // PT-17 §4.2: the auto-align toggle mirrors the persisted preference and is
+    // only meaningful once the shared reader/comparison view is on screen.
+    if (els.autoAlign) {
+      els.autoAlign.setAttribute('aria-pressed', String(Boolean(state.autoAlign)));
+      els.autoAlign.disabled = !enabled;
+      els.autoAlign.title = t('autoAlignHint');
+      setText(els.autoAlign, t('autoAlign'));
+    }
   }
 
   function syncTranslateUi() {
@@ -2360,6 +2378,19 @@
 
   function persistSidebarCollapsed(collapsed) {
     try { window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (_) { /* ignore */ }
+  }
+
+  /* ------------------------------------- PT-17 §4.2 auto-align preference */
+
+  function readAutoAlign() {
+    try {
+      var raw = window.localStorage.getItem(AUTO_ALIGN_STORAGE_KEY);
+      return raw === '1' || raw === 'true';
+    } catch (_) { return false; }
+  }
+
+  function persistAutoAlign(value) {
+    try { window.localStorage.setItem(AUTO_ALIGN_STORAGE_KEY, value ? '1' : '0'); } catch (_) { /* ignore */ }
   }
 
   /* Keep the explicit toggle in sync with the visible/collapsed state. The same
@@ -7457,6 +7488,18 @@
           syncStatus();
         } else if (state.readerReady) {
           sendToFrame({ type: 'pt:set-compare', on: state.compare });
+        }
+      });
+    }
+    if (els.autoAlign) {
+      els.autoAlign.addEventListener('click', function () {
+        // PT-17 §4.2: persistence is local to this window; reader.html reads the
+        // same key on its next load (no live cross-window sync is required).
+        state.autoAlign = !state.autoAlign;
+        persistAutoAlign(state.autoAlign);
+        syncCompareUi();
+        if (compareActive() && window.PTCompare && typeof window.PTCompare.setAutoAlign === 'function') {
+          try { window.PTCompare.setAutoAlign(state.autoAlign); } catch (_) { /* renderer keeps old mode */ }
         }
       });
     }

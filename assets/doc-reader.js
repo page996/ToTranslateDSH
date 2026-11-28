@@ -3,10 +3,14 @@
  *
  * Renders a ReaderModelV2 as TWO continuous paper-style columns:
  *   source language left, target language right, each column an independent
- *   `overflow:auto` scroll container. There is deliberately NO scroll syncing,
- *   NO auto-scroll and NO spatial alignment: hovering a sentence span only adds
- *   a highlight to the counterpart span (possibly off-screen), exactly as the
- *   frozen contract §6 requires.
+ *   `overflow:auto` scroll container. There is deliberately NO continuous scroll
+ *   syncing and no automatic spatial alignment: hovering a sentence span only
+ *   adds a highlight to the counterpart span (possibly off-screen), exactly as
+ *   the frozen contract §6 requires.
+ *   PT-17 §4.1 adds on-demand alignment only: double-clicking a sentence scrolls
+ *   the opposite column so the same pair's first line lands at the same viewport
+ *   Y; with `autoAlign` enabled the same one-shot alignment follows hover pair
+ *   changes. Neither path installs a scroll handler, so no feedback loop exists.
  *
  * Design notes
  *  - Blocks are rendered in document order following `block.style` (size,
@@ -32,8 +36,13 @@
  *   hydrateAllMath() ; getBlockElement(blockId, side) ; setActivePair(pairId) ;
  *   highlightQuote(text) ; clearQuoteHighlight() ;
  *   focusBlock(blockId) ; clearBlockFocus()   // PT-15 §4.6 note reference jump
+ *   setAutoAlign(enabled) ; getAutoAlign() ; alignPair(span)  // PT-17 §4.1
  * Events (dispatched on window): pt-reader-select, pt-reader-selection,
- *   pt-reader-contextmenu (details as in contract §6.4).
+ *   pt-reader-contextmenu (details as in contract §6.4),
+ *   pt-reader-autoalign ({enabled}, PT-17 §4.1).
+ * Interaction (PT-17 §4.1): left click selects a pair (unchanged), right click
+ *   opens the host context menu (unchanged), double-click always aligns the
+ *   opposite pane once, hover aligns only when autoAlign is enabled.
  */
 (function () {
   'use strict';
@@ -53,6 +62,8 @@
   var ZOOM_MAX = 240;
   var ZOOM_DEFAULT = 100;
   var DEFAULT_STORAGE_KEY = 'pt.readerSplit';
+  /* PT-17 §4.1: hover alignment is strictly opt-in; double-click always aligns. */
+  var AUTO_ALIGN_DEFAULT = false;
   var SPACE = ' ';
 
   /* Math tokens: \(...\), \[...\], $$...$$, $...$ (same rules as the PT-05
@@ -151,6 +162,14 @@
     if (value === null || value === undefined || value === '') return null;
     var number = Number(value);
     return Number.isFinite(number) ? number : null;
+  }
+
+  /** Strict-ish boolean option: accepts booleans and their 0/1 / "true"/"false"
+   *  string forms (localStorage round-trips), anything else falls back. */
+  function booleanOption(value, fallback) {
+    if (value === true || value === 1 || value === '1' || value === 'true') return true;
+    if (value === false || value === 0 || value === '0' || value === 'false') return false;
+    return fallback;
   }
 
   function stringOr(value) {
@@ -1066,6 +1085,8 @@
     this.activePair = null;
     this.hoverPair = null;
     this.lastHoverSpan = null;
+    /* PT-17 §4.1: false = hover only highlights (double-click still aligns). */
+    this.autoAlign = AUTO_ALIGN_DEFAULT;
     this.quoteText = null;
     this.quoteApplied = false;
     this.destroyed = true;
@@ -1094,6 +1115,7 @@
     this.zoomSource = clamp(numberOrNull(this.options.zoomSrc) == null ? ZOOM_DEFAULT : this.options.zoomSrc, ZOOM_MIN, ZOOM_MAX);
     this.zoomTarget = clamp(numberOrNull(this.options.zoomTarget) == null ? ZOOM_DEFAULT : this.options.zoomTarget, ZOOM_MIN, ZOOM_MAX);
     this.splitRatio = this.initialSplitRatio();
+    this.autoAlign = booleanOption(this.options.autoAlign, AUTO_ALIGN_DEFAULT);
     this.activePair = null;
     this.hoverPair = null;
     this.lastHoverSpan = null;
@@ -1667,6 +1689,9 @@
     this.addListener(this.root, 'mouseover', function (event) { self.onHover(event); });
     this.addListener(this.root, 'mouseout', function (event) { self.onHoverOut(event); });
     this.addListener(this.root, 'click', function (event) { self.onClick(event); });
+    /* PT-17 §4.1: double-click always aligns the opposite pane once (whether or
+     * not autoAlign is on). Left-click selection semantics stay untouched. */
+    this.addListener(this.root, 'dblclick', function (event) { self.onDoubleClick(event); });
     this.addListener(this.root, 'mouseup', function () { self.publishSelection(); });
     this.addListener(this.root, 'keyup', function () { self.publishSelection(); });
     this.addListener(this.root, 'contextmenu', function (event) { self.onContextMenu(event); });
@@ -1689,6 +1714,9 @@
     this.hoverPair = pairId;
     var nodes = this.root.querySelectorAll(pairSelector(pairId));
     for (var index = 0; index < nodes.length; index += 1) nodes[index].classList.add('dr-hot');
+    /* PT-17 §4.1: opt-in one-shot alignment on hover pair change. Off by default
+     * so plain hover keeps the frozen "highlight only, never scroll" contract. */
+    if (this.autoAlign) this.alignPair(span);
   };
 
   DocReaderView.prototype.onHoverOut = function (event) {
@@ -1729,6 +1757,27 @@
     });
   };
 
+  /**
+   * PT-17 §4.1: double-click always aligns once, independently of autoAlign.
+   * It reuses the click selection (a dblclick is preceded by two clicks, so
+   * `pt-reader-select` already fired) and only prevents the browser's default
+   * word-selection so the sentence stays readable while the panes move.
+   */
+  DocReaderView.prototype.onDoubleClick = function (event) {
+    if (!event) return;
+    if (event.target && event.target.closest && event.target.closest('.dr-splitter')) return;
+    var span = closestElement(event.target, '.dr-s');
+    if (!span) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    var pairId = span.getAttribute('data-pair');
+    if (!pairId) {
+      this.setActivePair(null);
+      return;
+    }
+    this.setActivePair(pairId);
+    this.alignPair(span);
+  };
+
   DocReaderView.prototype.setActivePair = function (pairId) {
     var next = pairId == null || pairId === '' ? null : String(pairId);
     this.activePair = next;
@@ -1738,6 +1787,109 @@
     if (!next) return;
     var nodes = this.root.querySelectorAll(pairSelector(next));
     for (var nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) nodes[nodeIndex].classList.add('dr-active');
+  };
+
+  /* ------------------------------------------------ PT-17 §4.1 pair align */
+
+  /** View-level toggle. Returns the effective state (callers may echo it). */
+  DocReaderView.prototype.setAutoAlign = function (enabled) {
+    var next = booleanOption(enabled, AUTO_ALIGN_DEFAULT);
+    var changed = next !== this.autoAlign;
+    this.autoAlign = next;
+    if (changed) dispatchCustom('pt-reader-autoalign', { enabled: next });
+    return next;
+  };
+
+  DocReaderView.prototype.getAutoAlign = function () {
+    return this.autoAlign === true;
+  };
+
+  /** Block id owning `pairId` on one side; used only to find lazy segments. */
+  DocReaderView.prototype.blockIdForPair = function (pairId, side) {
+    if (!pairId) return null;
+    var key = side === 'source' ? 'source' : 'target';
+    for (var index = 0; index < this.blocks.length; index += 1) {
+      var block = this.blocks[index];
+      var sentences = block.sentences ? block.sentences[key] : null;
+      if (!sentences || !sentences.length) continue;
+      for (var sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
+        var pair = block.pairBySentence[sentences[sentenceIndex].id];
+        if (pair && pair.id === pairId) return block.id;
+      }
+    }
+    return null;
+  };
+
+  /**
+   * First rendered span of `pairId` on `side`. When the owning segment is still
+   * a lazy placeholder this renders ONLY that segment through getBlockElement()
+   * — never ensureAllRendered(), so alignment keeps the lazy contract.
+   */
+  DocReaderView.prototype.findPairSpan = function (pairId, side) {
+    var pane = this.panes[side];
+    if (!pane || !pane.article) return null;
+    var nodes = pane.article.querySelectorAll(pairSelector(pairId));
+    if (nodes.length) return nodes[0];
+    var blockId = this.blockIdForPair(pairId, side);
+    if (!blockId) return null;
+    var block = this.getBlockElement(blockId, side);
+    if (!block) return null;
+    nodes = block.querySelectorAll(pairSelector(pairId));
+    return nodes.length ? nodes[0] : null;
+  };
+
+  /** First-line viewport top of an inline span; null when unlaid/display:none.
+   *  A wrapped sentence yields several rects and the first one is line 1. */
+  function firstRectTop(node) {
+    if (!node) return null;
+    try {
+      var rects = node.getClientRects ? node.getClientRects() : null;
+      if (rects && rects.length) {
+        var top = Number(rects[0].top);
+        if (Number.isFinite(top)) return top;
+      }
+      if (node.getBoundingClientRect) {
+        var rect = node.getBoundingClientRect();
+        var fallbackTop = rect ? Number(rect.top) : NaN;
+        if (Number.isFinite(fallbackTop)) return fallbackTop;
+      }
+    } catch (_) { /* detached node: geometry is meaningless */ }
+    return null;
+  }
+
+  /**
+   * PT-17 §4.1: one-shot alignment. Scroll the OPPOSITE pane by the first-line
+   * client-rect delta so both sides of the pair share one viewport Y. This is
+   * idempotent and never installs a scroll listener (the renderer has none), so
+   * it cannot recurse or fight the user; unmatched pairs are a silent no-op.
+   * Returns true when the opposite scroller was actually moved.
+   */
+  DocReaderView.prototype.alignPair = function (span) {
+    if (this.destroyed || !span || !this.ready) return false;
+    var pairId = span.getAttribute ? span.getAttribute('data-pair') : null;
+    if (!pairId) return false;
+    var side = sideOfElement(span);
+    if (side !== 'source' && side !== 'target') {
+      if (this.panes.target && this.panes.target.pane
+        && this.panes.target.pane.contains && this.panes.target.pane.contains(span)) side = 'target';
+      else if (this.panes.source && this.panes.source.pane
+        && this.panes.source.pane.contains && this.panes.source.pane.contains(span)) side = 'source';
+      else return false;
+    }
+    var otherSide = side === 'source' ? 'target' : 'source';
+    var otherPane = this.panes[otherSide];
+    if (!otherPane || !otherPane.scroll) return false;
+    var otherSpan = this.findPairSpan(pairId, otherSide);
+    if (!otherSpan) return false;
+    var anchorTop = firstRectTop(span);
+    var otherTop = firstRectTop(otherSpan);
+    if (anchorTop === null || otherTop === null) return false;
+    var delta = otherTop - anchorTop;
+    if (!Number.isFinite(delta) || delta === 0) return false;
+    var scroll = otherPane.scroll;
+    var next = (Number(scroll.scrollTop) || 0) + delta;
+    scroll.scrollTop = next < 0 ? 0 : next;
+    return true;
   };
 
   DocReaderView.prototype.reapplyActiveIn = function (scope) {
@@ -2353,6 +2505,7 @@
     this.activePair = null;
     this.hoverPair = null;
     this.lastHoverSpan = null;
+    this.autoAlign = AUTO_ALIGN_DEFAULT;
     this.quoteText = null;
     this.quoteApplied = false;
     this.ready = false;
@@ -2414,6 +2567,22 @@
     focusBlock: function (blockId) { var view = currentViewOrNull(); return view ? view.focusBlock(blockId) : false; },
     clearBlockFocus: function () { var view = currentViewOrNull(); if (view) view.clearBlockFocus(); },
     setActivePair: function (pairId) { var view = currentViewOrNull(); if (view) view.setActivePair(pairId); },
+    /* PT-17 §4.1: hover auto-alignment. Double-click alignment needs no toggle. */
+    setAutoAlign: function (enabled) {
+      var view = currentViewOrNull();
+      if (view) return view.setAutoAlign(enabled);
+      return booleanOption(enabled, AUTO_ALIGN_DEFAULT);
+    },
+    getAutoAlign: function () {
+      var view = currentViewOrNull();
+      return view ? view.getAutoAlign() : AUTO_ALIGN_DEFAULT;
+    },
+    /* Exposed for tests/embeds that only hold a span: scroll the opposite pane
+     * so the same pair's first line matches this span's first line. */
+    alignPair: function (span) {
+      var view = currentViewOrNull();
+      return view ? view.alignPair(span) : false;
+    },
     highlightQuote: function (text) { var view = currentViewOrNull(); return view ? view.highlightQuote(text) : false; },
     clearQuoteHighlight: function () { var view = currentViewOrNull(); if (view) view.clearQuoteHighlight(); },
 

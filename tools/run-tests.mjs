@@ -60,6 +60,8 @@ const TESTS = [
   { file: 'tools/test_platform.mjs' },
   // PT-16: vision request routing regression (session id forwarding).
   { file: 'tools/test_vision_session.mjs' },
+  // PT-17: reader auto-align + highlight band.
+  { file: 'tools/test_reader_align.mjs' },
 ];
 
 const EXCLUDED = [

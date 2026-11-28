@@ -433,6 +433,12 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
 .pt-models-item select,.pt-models-item input{width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:5px 7px;font:inherit;font-size:12px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
 .pt-models-item select:focus,.pt-models-item input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
 .pt-models-item input[type=number]{font-variant-numeric:tabular-nums}
+.pt-models-budget-row{display:flex;align-items:center;gap:6px;min-width:0}
+.pt-models-budget-row input[type=number]{flex:1 1 auto;min-width:0}
+.pt-models-budget-row input[type=number]:disabled{opacity:.55;cursor:not-allowed}
+.pt-models-check{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap;cursor:pointer;flex:0 0 auto}
+.pt-models-item input[type=checkbox]{width:auto;padding:0;border-radius:3px;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.pt-models-preset-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pt-models-hint{font-size:10.5px;color:var(--dsw-alias-label-secondary);line-height:1.5;overflow-wrap:anywhere}
 .pt-models-hint.warn{color:var(--dsw-alias-state-warn-primary)}
 .pt-models-subhead{font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-secondary);margin-top:2px}
@@ -1163,7 +1169,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       'zh-CN': {
         models: '模型',
         modelsTitle: '模型配置',
-        modelsSub: '翻译与随笔助手使用的模型、推理强度、批处理、上下文预算与 API Key；保存在插件数据目录。',
+        modelsSub: '翻译与随笔助手使用的模型、推理强度、批处理、上下文预算与 API Key；预算默认不限制，保存在插件数据目录。',
         modelsTranslation: '翻译模型',
         modelsNotes: '随笔助手模型',
         modelsApiKeys: 'API Key',
@@ -1171,10 +1177,14 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         modelsModel: '模型',
         modelsReasoning: '推理强度',
         modelsDefault: '默认',
+        modelsEffortLow: 'Low',
+        modelsEffortHigh: 'High',
+        modelsEffortMax: 'Max',
+        modelsEffortReported: '模型自报档位：{efforts}（仅作说明，四档都可选）',
         modelsFollowDsh: '跟随 DSH 默认',
         modelsProviderHint: '留空表示跟随 DSH 默认路由。',
         modelsStage: '阶段推理覆盖',
-        modelsStageHint: '留空表示跟随插件或阶段默认；只作用于翻译链路。',
+        modelsStageHint: '留空表示跟随插件或阶段默认；可选 默认/Low/High/Max，只作用于翻译链路。',
         modelsStageGlossary: '术语表',
         modelsStageTranslate: '正文翻译',
         modelsStageEquation: '公式处理',
@@ -1183,14 +1193,18 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         modelsBatchBlocks: '批块数',
         modelsConcurrency: '并发数',
         modelsRange: '范围 {min}–{max}',
+        modelsUnlimited: '不限制',
+        modelsPreset: '充分大预设',
+        modelsPresetHint: '一键填入常用的大预算值；仍可逐项修改。',
         modelsNotesHint: '随笔助手模型的选择会同时更新 DSH 默认模型，其他会话也会使用该默认值。',
         modelsContext: '上下文预算（UTF-8 字节）',
-        modelsContextHint: '0 表示该块不注入上下文；预算每轮对话生效，无需重启。',
+        modelsContextHint: '勾选“不限制”时该块全量注入；取消后可设字节上限，预算每轮对话生效，无需重启。',
         modelsContextGraph: '知识图谱',
         modelsContextEdge: '图谱边',
         modelsContextArticle: '文章正文',
         modelsContextAttachments: '附件',
         modelsTurnTimeout: '回合超时（分钟）',
+        modelsTurnTimeoutHint: '勾选“不限制”时回合不设超时（只能手动停止）；取消后可设 1–1440 分钟。',
         modelsKeyProvider: '服务商',
         modelsKeySelectProvider: '选择服务商',
         modelsKeyPlaceholder: '输入新的 API Key（保存后不再回显）',
@@ -1228,7 +1242,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       en: {
         models: 'Models',
         modelsTitle: 'Model settings',
-        modelsSub: 'Models, reasoning effort, batching, context budgets and API keys for translation and the notes assistant; stored in the plugin data directory.',
+        modelsSub: 'Models, reasoning effort, batching, context budgets and API keys for translation and the notes assistant; budgets are unlimited by default and stored in the plugin data directory.',
         modelsTranslation: 'Translation model',
         modelsNotes: 'Notes assistant model',
         modelsApiKeys: 'API keys',
@@ -1236,10 +1250,14 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         modelsModel: 'Model',
         modelsReasoning: 'Reasoning effort',
         modelsDefault: 'Default',
+        modelsEffortLow: 'Low',
+        modelsEffortHigh: 'High',
+        modelsEffortMax: 'Max',
+        modelsEffortReported: 'Model-reported efforts: {efforts} (informational; all four tiers stay selectable)',
         modelsFollowDsh: 'Follow DSH default',
         modelsProviderHint: 'Leave empty to follow the DSH default route.',
         modelsStage: 'Per-stage reasoning overrides',
-        modelsStageHint: 'Empty follows the plugin/stage default; applies to the translation pipeline only.',
+        modelsStageHint: 'Empty follows the plugin/stage default; choose Default/Low/High/Max. Applies to the translation pipeline only.',
         modelsStageGlossary: 'Glossary',
         modelsStageTranslate: 'Translation',
         modelsStageEquation: 'Equations',
@@ -1248,14 +1266,18 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         modelsBatchBlocks: 'Blocks per batch',
         modelsConcurrency: 'Concurrency',
         modelsRange: 'Range {min}–{max}',
+        modelsUnlimited: 'Unlimited',
+        modelsPreset: 'Generous preset',
+        modelsPresetHint: 'Fill in commonly large budgets in one click; every value can still be edited.',
         modelsNotesHint: 'Choosing a notes model also updates the DSH default model, so other sessions use it too.',
         modelsContext: 'Context budget (UTF-8 bytes)',
-        modelsContextHint: '0 means that block is not injected; budgets apply from the next turn, no restart needed.',
+        modelsContextHint: 'Unlimited injects the whole block; uncheck to set a byte cap. Budgets apply from the next turn, no restart needed.',
         modelsContextGraph: 'Knowledge graph',
         modelsContextEdge: 'Graph edges',
         modelsContextArticle: 'Article text',
         modelsContextAttachments: 'Attachments',
         modelsTurnTimeout: 'Turn timeout (minutes)',
+        modelsTurnTimeoutHint: 'Unlimited arms no turn timeout (only a manual stop ends it); uncheck to set 1–1440 minutes.',
         modelsKeyProvider: 'Provider',
         modelsKeySelectProvider: 'Select a provider',
         modelsKeyPlaceholder: 'Enter a new API key (never echoed back)',
@@ -3765,28 +3787,41 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
     const MODELS_GROUPS = ['translation', 'notes'];
     const MODELS_STAGES = ['glossary', 'translate', 'equation', 'qa'];
     const MODELS_CONTEXT_KEYS = ['graph', 'edge', 'article', 'attachments'];
-    // Per-stage override values required by §4.4 ("default/off/low/high/max").
-    const MODELS_EFFORTS = ['', 'off', 'low', 'high', 'max'];
-    // Keep in sync with CONTRACT §4.1 defaults (host is authoritative; these
+    // PT-17 §3.3: the four selectable reasoning tiers. '' = DSH/plugin default;
+    // the old 'off' tier is gone (legacy values are normalized to '').
+    const MODELS_EFFORTS = ['', 'low', 'high', 'max'];
+    // Keep in sync with CONTRACT §3.1 defaults (host is authoritative; these
     // only prefill the form before the first GET /api/models completes).
+    // Every budget defaults to 0 = unlimited; concurrency is not a budget.
     const MODELS_DEFAULTS = {
       translation: {
         provider: '', model: '', reasoningEffort: '',
-        batchChars: 6000, batchBlocks: 8, concurrency: 5,
+        batchChars: 0, batchBlocks: 0, concurrency: 8,
         stageReasoning: { glossary: '', translate: '', equation: '', qa: '' },
       },
       notes: {
         provider: '', model: '', reasoningEffort: '',
-        context: { graph: 5000, edge: 4000, article: 2200, attachments: 1200 },
-        turnTimeoutMinutes: 10,
+        context: { graph: 0, edge: 0, article: 0, attachments: 0 },
+        turnTimeoutMinutes: 0,
       },
     };
+    // Client-side fallback bounds. `min: 0` on a budget means "unlimited"
+    // (the "Unlimited" checkbox stores the literal 0).
     const MODELS_LIMIT_FALLBACK = {
-      batchChars: { min: 1000, max: 20000, step: 100 },
-      batchBlocks: { min: 1, max: 20, step: 1 },
-      concurrency: { min: 1, max: 10, step: 1 },
-      context: { min: 0, max: 100000, step: 100 },
-      turnTimeoutMinutes: { min: 1, max: 60, step: 1 },
+      batchChars: { min: 0, max: 1000000, step: 100 },
+      batchBlocks: { min: 0, max: 1000, step: 1 },
+      concurrency: { min: 1, max: 32, step: 1 },
+      context: { min: 0, max: 1000000, step: 100 },
+      turnTimeoutMinutes: { min: 0, max: 1440, step: 1 },
+    };
+    // "Generous preset" values (§3.1 `MODEL_LIMITS.presets`); the host report
+    // overrides these when present.
+    const MODELS_PRESET_FALLBACK = {
+      translation: { batchChars: 60000, batchBlocks: 100, concurrency: 8 },
+      notes: {
+        context: { graph: 200000, edge: 200000, article: 200000, attachments: 100000 },
+        turnTimeoutMinutes: 120,
+      },
     };
     const MODELS_API = {
       root: BASE + 'api/models',
@@ -3809,7 +3844,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
 
     function modelsNumberText(value, fallback) {
       // Missing/empty values (and NaN-producing junk) fall back to the default;
-      // an explicit 0 is preserved because 0 is meaningful for context budgets.
+      // an explicit 0 is preserved: every PT-17 budget defines 0 as "unlimited".
       if (value === null || value === undefined || value === '') return String(fallback);
       const number = Number(value);
       return Number.isFinite(number) ? String(number) : String(fallback);
@@ -3825,6 +3860,88 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       return Number.isFinite(number) ? number : text;
     }
 
+    /* PT-17: the four reasoning tiers only. Legacy persisted values ('off' from
+     * PT-16, or 'default') mean "follow the default" and render as ''. */
+    function modelsEffortText(value) {
+      const text = modelsText(value).trim().toLowerCase();
+      if (text === '' || text === 'default' || text === 'off') return '';
+      return text;
+    }
+
+    /** A budget control is "unlimited" when its value is 0 (an empty field counts as 0). */
+    function modelsValueUnlimited(value) {
+      const text = modelsText(value).trim();
+      if (text === '') return true;
+      const number = Number(text);
+      return Number.isFinite(number) ? number === 0 : false;
+    }
+
+    function modelsPresetNumber(value, fallback) {
+      const number = Number(value);
+      return Number.isFinite(number) && number >= 0 ? number : fallback;
+    }
+
+    /** Normalize the host `limits.presets` payload (falls back per field). */
+    function modelsPresetsOf(data) {
+      const limits = data && typeof data === 'object' && data.limits && typeof data.limits === 'object'
+        ? data.limits : {};
+      const source = limits.presets && typeof limits.presets === 'object' ? limits.presets : {};
+      const translation = source.translation && typeof source.translation === 'object' ? source.translation : {};
+      const notes = source.notes && typeof source.notes === 'object' ? source.notes : {};
+      const context = notes.context && typeof notes.context === 'object' ? notes.context : {};
+      const contextPresets = {};
+      for (const key of MODELS_CONTEXT_KEYS) {
+        contextPresets[key] = modelsPresetNumber(context[key], MODELS_PRESET_FALLBACK.notes.context[key]);
+      }
+      return {
+        translation: {
+          batchChars: modelsPresetNumber(translation.batchChars, MODELS_PRESET_FALLBACK.translation.batchChars),
+          batchBlocks: modelsPresetNumber(translation.batchBlocks, MODELS_PRESET_FALLBACK.translation.batchBlocks),
+          concurrency: modelsPresetNumber(translation.concurrency, MODELS_PRESET_FALLBACK.translation.concurrency),
+        },
+        notes: {
+          context: contextPresets,
+          turnTimeoutMinutes: modelsPresetNumber(
+            notes.turnTimeoutMinutes, MODELS_PRESET_FALLBACK.notes.turnTimeoutMinutes,
+          ),
+        },
+      };
+    }
+
+    /**
+     * Apply one "generous preset" group to the draft:
+     *  - `batch`: batchChars/batchBlocks/concurrency (60000/100/8);
+     *  - `notes`: the four context budgets (200000×3/100000) and the 120 min timeout.
+     * Unknown kinds are a no-op so a stale button can never corrupt the draft.
+     */
+    function modelsApplyPreset(draft, kind, presets) {
+      const base = draft && typeof draft === 'object' ? draft : modelsDraftFromSettings(null);
+      const values = presets && typeof presets === 'object' ? presets : MODELS_PRESET_FALLBACK;
+      if (kind === 'batch') {
+        const translation = base.translation && typeof base.translation === 'object' ? { ...base.translation } : {};
+        const batch = values.translation && typeof values.translation === 'object' ? values.translation : {};
+        for (const key of ['batchChars', 'batchBlocks', 'concurrency']) {
+          translation[key] = modelsNumberText(batch[key], MODELS_DEFAULTS.translation[key]);
+        }
+        return { ...base, translation };
+      }
+      if (kind === 'notes') {
+        const notes = base.notes && typeof base.notes === 'object' ? { ...base.notes } : {};
+        const noteValues = values.notes && typeof values.notes === 'object' ? values.notes : {};
+        const contextValues = noteValues.context && typeof noteValues.context === 'object' ? noteValues.context : {};
+        const context = notes.context && typeof notes.context === 'object' ? { ...notes.context } : {};
+        for (const key of MODELS_CONTEXT_KEYS) {
+          context[key] = modelsNumberText(contextValues[key], MODELS_DEFAULTS.notes.context[key]);
+        }
+        notes.context = context;
+        notes.turnTimeoutMinutes = modelsNumberText(
+          noteValues.turnTimeoutMinutes, MODELS_DEFAULTS.notes.turnTimeoutMinutes,
+        );
+        return { ...base, notes };
+      }
+      return base;
+    }
+
     function modelsDraftFromSettings(settings) {
       const source = settings && typeof settings === 'object' ? settings : {};
       const translation = source.translation && typeof source.translation === 'object' ? source.translation : {};
@@ -3835,7 +3952,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         ? translation.stageReasoning : {};
       const contextSource = notes.context && typeof notes.context === 'object' ? notes.context : {};
       const stageReasoning = {};
-      for (const stage of MODELS_STAGES) stageReasoning[stage] = modelsText(stageSource[stage]);
+      for (const stage of MODELS_STAGES) stageReasoning[stage] = modelsEffortText(stageSource[stage]);
       const context = {};
       for (const contextKey of MODELS_CONTEXT_KEYS) {
         context[contextKey] = modelsNumberText(contextSource[contextKey], defaultsNotes.context[contextKey]);
@@ -3844,7 +3961,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         translation: {
           provider: modelsText(translation.provider),
           model: modelsText(translation.model),
-          reasoningEffort: modelsText(translation.reasoningEffort),
+          reasoningEffort: modelsEffortText(translation.reasoningEffort),
           batchChars: modelsNumberText(translation.batchChars, defaultsTranslation.batchChars),
           batchBlocks: modelsNumberText(translation.batchBlocks, defaultsTranslation.batchBlocks),
           concurrency: modelsNumberText(translation.concurrency, defaultsTranslation.concurrency),
@@ -3853,7 +3970,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         notes: {
           provider: modelsText(notes.provider),
           model: modelsText(notes.model),
-          reasoningEffort: modelsText(notes.reasoningEffort),
+          reasoningEffort: modelsEffortText(notes.reasoningEffort),
           context,
           turnTimeoutMinutes: modelsNumberText(notes.turnTimeoutMinutes, defaultsNotes.turnTimeoutMinutes),
         },
@@ -3873,14 +3990,14 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         ? translation.stageReasoning : {};
       const contextSource = notes.context && typeof notes.context === 'object' ? notes.context : {};
       const stageReasoning = {};
-      for (const stage of MODELS_STAGES) stageReasoning[stage] = modelsText(stageSource[stage]);
+      for (const stage of MODELS_STAGES) stageReasoning[stage] = modelsEffortText(stageSource[stage]);
       const context = {};
       for (const contextKey of MODELS_CONTEXT_KEYS) context[contextKey] = modelsNumberPayload(contextSource[contextKey]);
       return {
         translation: {
           provider: modelsText(translation.provider),
           model: modelsText(translation.model),
-          reasoningEffort: modelsText(translation.reasoningEffort),
+          reasoningEffort: modelsEffortText(translation.reasoningEffort),
           batchChars: modelsNumberPayload(translation.batchChars),
           batchBlocks: modelsNumberPayload(translation.batchBlocks),
           concurrency: modelsNumberPayload(translation.concurrency),
@@ -3889,7 +4006,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         notes: {
           provider: modelsText(notes.provider),
           model: modelsText(notes.model),
-          reasoningEffort: modelsText(notes.reasoningEffort),
+          reasoningEffort: modelsEffortText(notes.reasoningEffort),
           context,
           turnTimeoutMinutes: modelsNumberPayload(notes.turnTimeoutMinutes),
         },
@@ -3953,7 +4070,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         ? translation.stageReasoning : {};
       return {
         ...draft,
-        translation: { ...translation, stageReasoning: { ...stageSource, [stage]: modelsText(value) } },
+        translation: { ...translation, stageReasoning: { ...stageSource, [stage]: modelsEffortText(value) } },
       };
     }
 
@@ -4072,9 +4189,10 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       // The Host returns lib/model-settings' MODEL_LIMITS:
       //   {translation:{batchChars:{min,max},batchBlocks,concurrency},
       //    notes:{context:{graph:{min,max},edge,article,attachments},turnTimeoutMinutes},
-      //    reasoningEfforts, stages}
+      //    reasoningEfforts, stages, presets}
       // A flat {batchChars:{min,max}, context:{min,max}} shape (older host/tests)
       // is still accepted; per-block context bounds fall back to the shared one.
+      // A budget `min` of 0 is the "unlimited" end of the range.
       const translation = source.translation && typeof source.translation === 'object' ? source.translation : null;
       const notes = source.notes && typeof source.notes === 'object' ? source.notes : null;
       const nestedContext = notes && notes.context && typeof notes.context === 'object' ? notes.context : null;
@@ -4095,6 +4213,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
           notes ? notes.turnTimeoutMinutes : source.turnTimeoutMinutes,
           MODELS_LIMIT_FALLBACK.turnTimeoutMinutes,
         ),
+        presets: modelsPresetsOf(data),
       };
     }
 
@@ -4141,7 +4260,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
     function ModelPanel(props) {
       const {
         t, lang, data, draft, dirty, busy, errors, notice, error, apiKey, stageOpen,
-        onField, onProviderChange, onModelChange, onStageChange, onToggleStage,
+        onField, onProviderChange, onModelChange, onStageChange, onToggleStage, onPreset,
         onApiKeyProvider, onApiKeyValue, onSave, onReset, onRefresh, onSaveKey, onClearKey,
       } = props;
       const call = (handler, ...args) => (typeof handler === 'function' ? handler(...args) : undefined);
@@ -4170,11 +4289,25 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         }
         return withStale(options, models, selected);
       };
-      const effortOptions = (providerId, modelId, selected) => {
+      const effortLabel = (value) => {
+        if (value === 'low') return t('modelsEffortLow');
+        if (value === 'high') return t('modelsEffortHigh');
+        if (value === 'max') return t('modelsEffortMax');
+        return t('modelsDefault');
+      };
+      /* §3.3: every reasoning dropdown always offers the four standard tiers.
+       * Model-advertised efforts are informational only (rendered as a hint),
+       * never a filter and never a save constraint. */
+      const effortOptions = (selected) => {
+        const options = MODELS_EFFORTS.map((value) => h(
+          'option', { key: value || '__default', value }, effortLabel(value),
+        ));
+        return withStale(options, MODELS_EFFORTS.map((value) => ({ id: value })), selected);
+      };
+      const effortHint = (providerId, modelId) => {
         const { efforts } = modelsEffortsFor(data, providerId, modelId);
-        const options = [h('option', { key: '__default', value: '' }, t('modelsDefault'))];
-        for (const effort of efforts) options.push(h('option', { key: effort.id, value: effort.id }, effort.name || effort.id));
-        return withStale(options, efforts, selected);
+        if (efforts.length === 0) return null;
+        return t('modelsEffortReported').replace('{efforts}', efforts.map((effort) => effort.id).join(', '));
       };
       const selectField = (id, label, value, options, onChange, hint) => h('div', { className: 'pt-models-item' },
         h('label', { htmlFor: id }, label),
@@ -4201,6 +4334,48 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         }),
         h('div', { className: 'pt-models-hint' }, rangeHint(limit)),
       );
+      /*
+       * §3.3 budget control: a "Unlimited" checkbox (checked = the value is 0)
+       * plus the numeric input. Unchecking seeds the generous preset so the user
+       * never gets a confusing 1-byte cap; checking the box writes 0 back.
+       */
+      const budgetField = (id, label, path, value, limit, preset, hint) => {
+        const unlimited = modelsValueUnlimited(value);
+        return h('div', { className: 'pt-models-item' },
+          h('label', { htmlFor: id }, label),
+          h('div', { className: 'pt-models-budget-row' },
+            h('input', {
+              id,
+              className: 'pt-input',
+              type: 'number',
+              inputMode: 'numeric',
+              value,
+              min: limit.min,
+              max: limit.max,
+              step: limit.step,
+              disabled: unlimited,
+              onChange: (event) => call(onField, path, event.target.value),
+            }),
+            h('label', { className: 'pt-models-check', htmlFor: id + '-unlimited' },
+              h('input', {
+                id: id + '-unlimited',
+                type: 'checkbox',
+                checked: unlimited,
+                onChange: (event) => call(onField, path, event.target.checked ? '0' : String(preset)),
+              }),
+              t('modelsUnlimited'),
+            ),
+          ),
+          h('div', { className: 'pt-models-hint' }, rangeHint(limit) + (hint ? ' · ' + hint : '')),
+        );
+      };
+      const presetButton = (id, kind) => h('button', {
+        type: 'button',
+        id,
+        className: 'pt-btn ghost small',
+        title: t('modelsPresetHint'),
+        onClick: () => call(onPreset, kind),
+      }, t('modelsPreset'));
       const effectiveLine = (group) => {
         const effective = view.effective && typeof view.effective === 'object' ? view.effective[group] : null;
         if (!effective || typeof effective !== 'object') return null;
@@ -4297,12 +4472,21 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
             selectField('pt-models-model', t('modelsModel'), translation.model,
               modelOptions(translation.provider, translation.model), (value) => call(onModelChange, 'translation', value), null),
             selectField('pt-models-reasoning', t('modelsReasoning'), translation.reasoningEffort,
-              effortOptions(translation.provider, translation.model, translation.reasoningEffort), (value) => call(onField, 'translation.reasoningEffort', value), null),
+              effortOptions(translation.reasoningEffort),
+              (value) => call(onField, 'translation.reasoningEffort', value),
+              effortHint(translation.provider, translation.model)),
           ),
           h('div', { className: 'pt-models-grid' },
-            numberField('pt-models-batch-chars', t('modelsBatchChars'), 'translation.batchChars', translation.batchChars, limits.batchChars),
-            numberField('pt-models-batch-blocks', t('modelsBatchBlocks'), 'translation.batchBlocks', translation.batchBlocks, limits.batchBlocks),
-            numberField('pt-models-concurrency', t('modelsConcurrency'), 'translation.concurrency', translation.concurrency, limits.concurrency),
+            budgetField('pt-models-batch-chars', t('modelsBatchChars'), 'translation.batchChars',
+              translation.batchChars, limits.batchChars, limits.presets.translation.batchChars),
+            budgetField('pt-models-batch-blocks', t('modelsBatchBlocks'), 'translation.batchBlocks',
+              translation.batchBlocks, limits.batchBlocks, limits.presets.translation.batchBlocks),
+            numberField('pt-models-concurrency', t('modelsConcurrency'), 'translation.concurrency',
+              translation.concurrency, limits.concurrency),
+          ),
+          h('div', { className: 'pt-models-preset-row' },
+            presetButton('pt-models-preset-batch', 'batch'),
+            h('span', { className: 'pt-models-hint' }, t('modelsPresetHint')),
           ),
           h('div', { className: 'pt-models-stage' },
             h('button', {
@@ -4325,7 +4509,9 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
                     className: 'pt-select',
                     value: translation.stageReasoning ? translation.stageReasoning[stage] : '',
                     onChange: (event) => call(onStageChange, stage, event.target.value),
-                  }, MODELS_EFFORTS.map((value) => h('option', { key: value || '__default', value }, value === '' ? t('modelsDefault') : value))),
+                  }, MODELS_EFFORTS.map((value) => h(
+                    'option', { key: value || '__default', value }, effortLabel(value),
+                  ))),
                 )))
               : null,
             h('div', { className: 'pt-models-hint' }, t('modelsStageHint')),
@@ -4339,21 +4525,30 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
             selectField('pt-models-notes-model', t('modelsModel'), notes.model,
               modelOptions(notes.provider, notes.model), (value) => call(onModelChange, 'notes', value), null),
             selectField('pt-models-notes-reasoning', t('modelsReasoning'), notes.reasoningEffort,
-              effortOptions(notes.provider, notes.model, notes.reasoningEffort), (value) => call(onField, 'notes.reasoningEffort', value), null),
+              effortOptions(notes.reasoningEffort),
+              (value) => call(onField, 'notes.reasoningEffort', value),
+              effortHint(notes.provider, notes.model)),
           ),
           h('div', { className: 'pt-models-hint warn' }, t('modelsNotesHint')),
           h('div', { className: 'pt-models-subhead' }, t('modelsContext')),
           h('div', { className: 'pt-models-grid' },
-            MODELS_CONTEXT_KEYS.map((contextKey) => numberField(
+            MODELS_CONTEXT_KEYS.map((contextKey) => budgetField(
               'pt-models-context-' + contextKey,
               contextLabel(contextKey),
               'notes.context.' + contextKey,
               notes.context ? notes.context[contextKey] : '',
               limits.context[contextKey],
+              limits.presets.notes.context[contextKey],
             )),
           ),
           h('div', { className: 'pt-models-grid' },
-            numberField('pt-models-turn-timeout', t('modelsTurnTimeout'), 'notes.turnTimeoutMinutes', notes.turnTimeoutMinutes, limits.turnTimeoutMinutes),
+            budgetField('pt-models-turn-timeout', t('modelsTurnTimeout'), 'notes.turnTimeoutMinutes',
+              notes.turnTimeoutMinutes, limits.turnTimeoutMinutes, limits.presets.notes.turnTimeoutMinutes,
+              t('modelsTurnTimeoutHint')),
+          ),
+          h('div', { className: 'pt-models-preset-row' },
+            presetButton('pt-models-preset-notes', 'notes'),
+            h('span', { className: 'pt-models-hint' }, t('modelsPresetHint')),
           ),
           h('div', { className: 'pt-models-hint' }, t('modelsContextHint')),
         ),
@@ -4897,6 +5092,13 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
 
       const changeModelsStage = useCallback((stage, value) => {
         setModelsDraft((previous) => modelsWithStage(previous, stage, value));
+        setModelsNotice('');
+      }, []);
+
+      /* §3.3 "generous preset": one click fills a whole budget group with the
+       * host-advertised preset values (host report wins over the fallback). */
+      const applyModelsPreset = useCallback((kind) => {
+        setModelsDraft((previous) => modelsApplyPreset(previous, kind, modelsPresetsOf(modelsDataRef.current)));
         setModelsNotice('');
       }, []);
 
@@ -5602,7 +5804,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         // PT-15: cache-busting asset generation for the workbench window (the
         // static HTML itself is cached by the browser; the query token changes
         // with each plugin generation).
-        query.set('v', '20261128-pt15');
+        query.set('v', '20261129-pt17');
         const url = origin + BASE + 'assets/workbench.html?' + query.toString();
         const key = targetDocId ? 'doc:' + targetDocId : targetJobId ? 'job:' + targetJobId : '';
         const saved = viewerStatesRef.current.get(key) || {};
@@ -6339,6 +6541,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
                   onProviderChange: changeModelsProvider,
                   onModelChange: changeModelsModel,
                   onStageChange: changeModelsStage,
+                  onPreset: applyModelsPreset,
                   onApiKeyProvider: (providerId) => changeModelsApiKey({ provider: providerId, value: '' }),
                   onApiKeyValue: (value) => changeModelsApiKey({ value }),
                   onSave: () => { void saveModels(); },
@@ -6587,6 +6790,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         MODELS_STAGES,
         MODELS_CONTEXT_KEYS,
         MODELS_EFFORTS,
+        MODELS_PRESET_FALLBACK,
         MODELS_API,
         modelsDraftFromSettings,
         modelsDraftFromResponse,
@@ -6597,6 +6801,10 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         modelsWithProvider,
         modelsWithModel,
         modelsWithStage,
+        modelsEffortText,
+        modelsValueUnlimited,
+        modelsPresetsOf,
+        modelsApplyPreset,
         modelsCatalogProviders,
         modelsModelsFor,
         modelsEffortsFor,

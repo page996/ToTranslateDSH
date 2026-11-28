@@ -60,9 +60,9 @@ PyMuPDF 逐页提取文本几何信息；段落按阅读顺序合并，行间公
 <a id="translation-with-integrity-audit"></a>
 ## 带完整性审计的翻译
 
-结合已校验的词表逐块翻译，默认按约 6000 字符 / 8 块分批、并发 5（这三个值都可以在「模型」页配置）。
-失败或不完整的分批会被拆分到单块重试，并加大输出预算、限制请求预算（`max(2, 2×块数)`）；仍然失败的
-块保留原文，并附带诚实警告。
+结合已校验的词表逐块翻译：默认不设批处理预算（`batchChars: 0` / `batchBlocks: 0` = 不限制），并发
+请求数 `8`；可在「模型」页设置保守上限。失败或不完整的分批会被拆分到单块重试，并加大输出预算、限制
+请求预算（`max(2, 2×块数)`）；仍然失败的块保留原文，并附带诚实警告。
 
 公式、引用、数字和 URL 通过占位符保护。丢失占位符的译文会重试，仍失败则回退到原文块，确保公式不会被
 悄悄破坏。文本分批完成后，所有通过共享谓词 `isProseTranslatableBlock` 的块都会审计（空译文 / 仍是
@@ -129,14 +129,21 @@ HTML。
 
 共享渲染器（`assets/doc-reader.js` + `doc-reader.css`，`window.PTDocReader`）在工作台窗口与
 `reader.html` 中把模型渲染为**左右两栏连续论文页面**（左原文、右译文）：每栏都是独立的
-`overflow:auto` 滚动容器，**没有滚动同步、没有自动对齐、没有自动滚动**；鼠标悬停某个句子时，两侧
-同一配对（可能在屏幕外）会被标记，而不会滚动。文档结构按每块样式还原——标题层级、字号、首行/左
-缩进、行高、段间距、列表标记，以及按文档顺序排列的图/表/公式/代码/脚注/参考文献——两侧列表标记一致，
-图表使用原始裁切。阅读排版使用统一的衬线字体栈（优先拉丁字体，其次已安装的 Regular
-`"Noto Serif SC"` CJK 字体及其回退字体），含 CJK 的块使用 1.42×字号的显示行高下限，非 CJK 块保持
-提取到的行高。点击句子会在两侧标记为当前配对但不滚动；另外提供单栏模式、可拖动分隔条（20–80%，
-双击恢复 50%）、独立缩放（工作台 60–240%，`reader.html` 80–160%）以及显式的“未翻译”标记。长文档
-每栏按 24 块分段懒渲染；公式在接近视口时水合，KaTeX 失败或正文 `\mathrm{...}` 会显示 `[公式]` 徽章
+`overflow:auto` 滚动容器，**没有持续的滚动同步**——两栏只通过下文所述的显式、一次性自动对齐联动。
+鼠标悬停某个句子时，两侧同一配对（可能在屏幕外）会被标记；自动对齐关闭时悬停不会滚动。文档结构按
+每块样式还原——标题层级、字号、首行/左缩进、行高、段间距、列表标记，以及按文档顺序排列的图/表/公式/
+代码/脚注/参考文献——两侧列表标记一致，图表使用原始裁切。阅读排版使用统一的衬线字体栈（优先拉丁
+字体，其次已安装的 Regular `"Noto Serif SC"` CJK 字体及其回退字体），含 CJK 的块使用 1.42×字号的
+显示行高下限，非 CJK 块保持提取到的行高。点击句子会在两侧标记为当前配对但不滚动；**双击**句子则
+无条件把对侧栏滚动一次，使配对两侧的首行处于同一视口高度；开启**自动对齐**后，悬停配对变化也会执行
+同样的对齐。开关位于 `reader.html` 工具栏缩放控件旁、工作台工具栏“对照”开关旁，持久化在
+`localStorage['pt.readerAutoAlign']`（默认关闭，两个页面共用），且不改变左键选中或右键菜单语义。
+对齐在需要时会渲染仍处于懒加载状态的对侧分段（绝不全量渲染），未配对句子静默无操作，且是一次性的：
+缩放/分屏/窗口变化后不会持续保持。句子悬停/选中与引用的黄底高亮绘制为以文字为中心的 0.95em
+背景带（换行分段各自 clone，无纵向 padding、无 box-shadow），因此只落在本行内，不会覆盖相邻行的
+字母；正文行高不变。另外提供单栏模式、可拖动分隔条（20–80%，双击恢复 50%）、独立缩放（工作台
+60–240%，`reader.html` 80–160%）以及显式的“未翻译”标记。长文档每栏按 24 块分段懒渲染；公式在
+接近视口时水合，KaTeX 失败或正文 `\mathrm{...}` 会显示 `[公式]` 徽章
 而不是裸 LaTeX。两个界面都只接受 `version === 2` 数据：v1 载荷在 `reader.html` 显示可读的“阅读数据
 版本过旧”状态，工作台在 404/409/v1/挂载失败时回退到 `reader.html` iframe。两者都只为已完成且可读的
 任务打开——运行中的任务显示阶段/进度，而不是半成品阅读器。
@@ -167,17 +174,18 @@ API 被动读取，`inspect()` 仅作旧版兜底）。随笔以 NDJSON 流式�
 
 在阅读器中选择文本会生成选区 chip 与五个右键动作（写随笔 / 快速标记 / 问 AI / 加入当前随笔 / 以选区
 开新随笔）；边载荷与种子在创建时持久化，快速标记不会发送消息。创建时的选区/种子会在**每个回合**以
-显式的 `[edge-context]` 块如实注入（总 UTF-8 ≤4000 字节，按码点安全截断）。
+显式的 `[edge-context]` 块如实注入（UTF-8 字节预算可配置，默认 `0` = 全量；正数预算会按码点安全
+截断并附加 `…[truncated N bytes]` 标记）。
 
-**原文访问。** 每个随笔回合还会注入一个有界的 `[article-context]` 块（UTF-8 字节预算可配置，默认
-2200；包含文档标题、页/块数量、本节点的来源块/页/匹配方式、截断的原文与译文摘录，以及工具提示），
-由最新的已完成翻译的 ReaderModelV2 生成；未翻译文档不会注入该块。同一篇原文可通过四个本节点作用域的
-agent 工具按需访问——`article_segment`、`article_read`、`article_search`、`article_outline`——原文
-未就绪时它们一律返回 `{ok:false, reason:'article-not-ready'}`，而不是抛错。
+**原文访问。** 每个随笔回合还会注入一个 `[article-context]` 块（UTF-8 字节预算可配置，默认 `0` =
+全量；正数预算会截断摘录；包含文档标题、页/块数量、本节点的来源块/页/匹配方式、原文与译文摘录，
+以及工具提示），由最新的已完成翻译的 ReaderModelV2 生成；未翻译文档不会注入该块。同一篇原文可通过
+四个本节点作用域的 agent 工具按需访问——`article_segment`、`article_read`、`article_search`、
+`article_outline`——原文未就绪时它们一律返回 `{ok:false, reason:'article-not-ready'}`，而不是抛错。
 
 **多文件输入。** 随笔输入框每个根节点最多上传 20 个文件，通过随笔附件路由写入根会话的
-`attachments/` 目录；下一回合注入有界的 `[attachments-context]` 块（默认 ≤1200 字节）。用户消息
-文本永远不会被改写。
+`attachments/` 目录；下一回合注入 `[attachments-context]` 块（UTF-8 字节预算可配置，默认 `0` =
+全量；正数预算会截断）。用户消息文本永远不会被改写。
 
 **引用标记。** 助手文本会被解析为安全的 DOM：普通 http(s)/Markdown 链接在新标签页打开，
 `[ev:<id>]` 打开证据条目，`[[block:<blockId>]]` 跳转到该块，`[[file:<path>]]` 打开文件预览，
@@ -211,7 +219,7 @@ keep?[]}`（有可见子节点时若未显式选择 cascade/prune 会以 `graph/
 `graph/audit-unavailable` 中止整个补丁（零变更），保存失败会追加尽力而为的 `audit/rollback` 记录并
 重抛，只有提交成功后才返回 `auditId`。日志在 2 MiB 时轮转，保留最新 3 段。快照按内容签名复用，每次
 图写入前会回收未引用的快照（每节点最新 8 个、总计 ≤600 条）。随笔会话会收到 `[graph-context]`
-父链（≤4 层，严格 ≤5000 UTF-8 字节，含头部与分隔符，可配置），且只能通过 agent 作用域的
+父链（≤4 层；含头部与分隔符的 UTF-8 字节上限可配置，默认 `0` = 不限制），且只能通过 agent 作用域的
 `graph_patch`/`graph_query` 工具提交符合 schema 的 **GraphPatch**；agent 只能修改自己的子树
 （403 `graph/forbidden`）。关系图视图（`assets/graph-view.js`、`assets/graph-console.js`、
 `assets/graph-window.html`）只是这些路由的客户端，不是第二个状态后端。
@@ -244,29 +252,41 @@ kind quote/file/web/note/derived/image、来源、标签、refs（证据→证�
 图形入口；同样的值也可通过 HTTP API 读写，磁盘文件为
 `<workspace>/.dsh-paper-translator/model-config.json`。
 
-**翻译模型** —— 服务商（含“跟随 DSH 默认”）、模型（随服务商变化）、推理强度（模型声明的强度 +
-“默认”）、批处理字符数（`1000–20000`，默认 `6000`）、批块数（`1–20`，默认 `8`）、并发数
-（`1–10`，默认 `5`），以及可折叠的分阶段推理强度覆盖：`glossary`、`translate`、`equation`、`qa`
-（`off|low|high|max`，空 = 跟随基线）。
+**翻译模型** —— 服务商（含“跟随 DSH 默认”）、模型（随服务商变化）、推理档位（默认/Low/High/Max，
+存为 `''/low/high/max`；`''` 跟随 DSH 默认）、批处理字符数（`0–1000000`，默认 `0` = 不限制）、
+批块数（`0–1000`，默认 `0` = 不限制）、并发数（`1–32`，默认 `8`；这是并行度设置，不是预算），以及
+可折叠的分阶段推理档位覆盖：`glossary`、`translate`、`equation`、`qa`（同样四档；空 = 跟随基线）。
 
-**随笔助手模型** —— 服务商/模型/推理强度（空 = 跟随 DSH 默认模型选择）、四项 UTF-8 字节上下文预算
-（`graph` 默认 `5000`、`edge` 默认 `4000`、`article` 默认 `2200`、`attachments` 默认 `1200`；范围
-`0–100000`，`0` = 该块不注入）以及回合超时（`1–60` 分钟，默认 `10`）。选择随笔模型会同时更新 DSH
-默认模型选择（平台行为，面板中有提示）。
+**随笔助手模型** —— 服务商/模型/推理档位（空 = 跟随 DSH 默认模型选择）、四项 UTF-8 字节上下文预算
+（`graph`/`edge`/`article`/`attachments` 默认全为 `0` = 全量注入；正数 `1–1000000` 为该块上限）以及
+回合超时（`0–1440` 分钟，默认 `0` = 不设超时，只能手动停止）。选择随笔模型会同时更新 DSH 默认模型
+选择（平台行为，面板中有提示）。
+
+**0 表示不限制。** 所有预算都接受 `0` 并视为“不设上限”（不是“关闭”）；正数才是显式上限。面板为每项
+预算提供“不限制”复选框（勾选 = `0`），以及一键填入有界值的“充分大预设”按钮：批处理字符 `60000` /
+块数 `100` / 并发 `8`；上下文 `200000` / `200000` / `200000` / `100000` 字节；回合超时 `120` 分钟。
+`concurrency` 是唯一没有“不限制”模式的选项。推理档位固定为 默认/Low/High/Max——不再提供 `off`
+（旧文件中的 `off`/`default` 会归一化为空的“默认”档，`off` 迁移时写 warning）——且**未实现多智能体
+协作**：面板没有 agent 团队控件，翻译/随笔链路都使用配置的单一路由。`GET /api/models` 以 `limits`
+发布同样的范围，并附带 `reasoningEfforts` 与 `presets`；health/report JSON 对“不限制”一律输出 `0`，
+绝不出现 `Infinity`/`NaN`。
 
 **API Key** —— 服务商下拉框带状态徽标（已配置 / 未配置 / 来源 / 不可写 / 无需 Key）、`password`
 输入框、保存与清除。Key 通过宿主凭据服务写入，从不写日志、不回显；`deepseek-account` 无需 Key。
 若服务商没有声明凭据引用，保存会返回 `400 models/no-api-key-ref`，此时应在 DSH 的模型设置里配置。
 
 **存储与生效。** 设置由服务端归一化并校验，原子写盘，且无需重载插件即可生效：批处理/并发用于下一次
-翻译，上下文预算与回合超时用于下一回合随笔。provider/model/推理强度为空时保持旧行为（“跟随 DSH
-默认”），因此升级后不选任何值就与之前完全一致。非法值会以 `400` 返回可读的 `errors[]` 列表，且不会
-落盘。
+翻译，上下文预算与回合超时用于下一回合随笔。缺失字段填入文档化的默认值（`0`/`0`/`8`、上下文全
+`0`、超时 `0`）；越界值逐字段报错并回退默认。仍完全保留旧默认预算（6000/8/5、5000/4000/2200/1200、
+10 分钟）且未配置任何模型路由的文件，会在加载时升级为新的“不限制”默认值；用户调过的任何值都会保留，
+而旧版本中表示“不注入”的 `0` 现在表示“不设上限地注入”。provider/model/推理档位为空时继续跟随
+DSH 默认路由。
 
-**校验。** 非空 provider 必须存在于实时模型目录，model 必须属于该 provider，推理强度必须是该模型声明
-的选项；有 model 无 provider（或有推理强度无 model）会被拒绝。模型目录不可用时，若设置中保留了非空
-provider/model，保存会被拒绝，直到目录恢复（通常几秒后）；若没有保存任何模型路由，纯数值修改可以
-保存。手动编辑文件写入未知 id 仍能加载（纯归一化不查询目录），但下一次保存会校验。
+**校验。** 非空 provider 必须存在于实时模型目录，model 必须属于该 provider；固定四档内的
+`reasoningEffort` 一律可保存，不再要求模型声明过该档位（模型自报档位仅作提示）；有 model 无
+provider（或有推理档位无 model）会被拒绝。模型目录不可用时，若设置中保留了非空 provider/model，
+保存会被拒绝，直到目录恢复（通常几秒后）；若没有保存任何模型路由，纯数值修改可以保存。手动编辑文件
+写入未知 id 仍能加载（纯归一化不查询目录），但下一次保存会校验。
 
 **本版本限制。** 没有连通性测试（`POST /models/test` 未实现）：配置好的路由会在第一次真实翻译或随笔
 回合中被使用，不可用的路由通过正常的任务/随笔错误路径暴露。该面板需要插件 1.11.0；在旧 Host 上
@@ -318,8 +338,8 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
           native crops → assets/locked + assets/manifest.json; renderer inserts originals by index
           finished jobs → translated.pdf/html/md copied into <doc>/output/ (complete outputs only)
           note nodes → real DSH sessions (session/event → NDJSON; transcript from session logs)
-          note context → bounded [article-context] + 4 scope-local article_* tools
-          note attachments → <doc>/notes/<rootId>/attachments/ + bounded [attachments-context]
+          note context → [article-context] + 4 scope-local article_* tools
+          note attachments → <doc>/notes/<rootId>/attachments/ + [attachments-context]
           post-turn naming → one-line node title (titleSource summary) + empty parent-edge label
           notes graph UI → assets/graph-console.js in the notes tab; assets/graph-window.html popup
           skill injection → runtime skill store; base every turn / workflow in code mode (full text)
@@ -368,16 +388,16 @@ loopback 回退认证；跨站请求返回 403，缺少认证返回 401。`[ev:]
 
 | 领域 | 端点 |
 |---|---|
-| health | `GET /api/health` —— `version`（插件版本，当前 `1.11.0`）、`codegen`（宿主持久化重载探针，当前 `v1.21.0-model-settings-platform`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
-| 模型设置 | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits}`；`PUT /api/models` body `{translation?,notes?}` → 同样的报告 + `changed`（400 带 `errors[]`）；`POST /api/models/reset`；`POST /api/models/api-key` body `{provider,apiKey}`；`DELETE /api/models/api-key?provider=` —— 见[模型设置与 API Key](#模型设置与-api-key) |
+| health | `GET /api/health` —— `version`（插件版本，当前 `1.11.0`）、`codegen`（宿主持久化重载探针，当前 `v1.22.0-unlimited-budgets-auto-align`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
+| 模型设置 | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`；`PUT /api/models` body `{translation?,notes?}` → 同样的报告 + `changed`（400 带 `errors[]`）；`POST /api/models/reset`；`POST /api/models/api-key` body `{provider,apiKey}`；`DELETE /api/models/api-key?provider=` —— 见[模型设置与 API Key](#模型设置与-api-key) |
 | 技能（运行时存储） | `GET/POST /api/skills`；`GET/PATCH/DELETE /api/skills/<id>`；`POST /api/skills/preview`（`{mode, skill?, skills?}`，与真实注入相同的上下文构建器；全文、`budget.maxChars:0` = 无上限）；`POST /api/skills/restore` |
 | 输入 | `GET /api/pdfs`；`POST /api/upload?name=` |
 | 任务 | `GET/POST /api/jobs`；`GET /api/jobs/<id>`；`POST /api/jobs/<id>/cancel`；`DELETE /api/jobs/<id>`（仅已结束任务；排队/运行中 → 409 需先取消；删除记录与任务目录，保留文档工作区产物）。`POST /api/jobs` 接受工作区相对 `path` **或**素材库 `docId`（docId 优先），以及 `targetLang`、`maxTerms`（0 = 模型决定）、`translateReferences` 与按任务的 `equationRepair`/`qaMode`/`reasoningEffort`/`inlineReasoningEffort` 覆盖；同文档/同来源重复 → 409 `existingJobId` |
 | 阅读数据 | `GET /api/jobs/<id>/reader`（**ReaderModelV2**，`version:2`；旧任务惰性构建/持久化对齐 v2；未知任务 404，无提取/无译文 409；纯数据、无 HTML）；`GET /api/jobs/<id>/alignment` |
 | 对照（旧版） | `GET /api/jobs/<id>/compare-model`（v3 / `rowLevel:"sentence"`，为兼容保留）；`GET /api/jobs/<id>/alignment-v2`（v2，生成器 `compare-v2.4`） |
-| 文档随笔（真实会话） | `GET/POST /api/library/documents/<docId>/notes`（`includeDeleted=0\|1`）；`GET …/notes/<noteId>`（列表 + 详情；详情还带 `attachments` 与附加的 `edgeInjection` 元数据；每条记录都带派生的 `archived:boolean`）；`POST …/notes/<noteId>/messages`（body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`；NDJSON；并发回合 → 409 JSON；mode/技能非法 → 400；墓碑化随笔 → 409 `note/deleted`；10 分钟超时先发 `error` 帧再取消）；`POST …/notes/<noteId>/stop`；`GET/POST/DELETE …/notes/<noteId>/attachments`（`POST ?name=<urlencoded>` 原始字节 ≤ `maxUploadBytes`，每根节点 ≤20 个 → 409 `note/attachment-limit`）；`GET …/notes/<noteId>/session`（`archived:true\|false\|null`）；归档/取消归档通过宿主原生 workspace controller |
-| 文档原文（只读） | `GET /api/library/documents/<docId>/article`（大纲 + `apiVersion:1`；未翻译 → `article:null` + `reason:'article-not-ready'`）；`GET …/article/outline`；`GET …/article/segment?noteId=`（本节点的种子解析切片 + 实际注入的有界 `[article-context]`；`noteId` 必填 → 400）。只读，从不返回整块正文 |
-| 文档关系图（宿主权威） | `GET …/graph`（幂等补齐 + 摘要）；`GET …/graph/nodes/<noteId>?includeDeleted=0\|1`（默认墓碑 404；`context` 是有界父链）；`GET …/graph/edges/<edgeId>`（默认 removed/dangling 404；含 `label`）；`GET …/graph/audit?limit=&before=&nodeId=`；`POST …/graph/auto-label`（`{edgeId}` → 一次有界模型调用，失败保留空标签）；`POST …/graph/patches` 与 `POST …/graph`（符合 schema 的 GraphPatch：`setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`；墓碑语义、审计先于保存、响应含 `auditId`/`auditIds`） |
+| 文档随笔（真实会话） | `GET/POST /api/library/documents/<docId>/notes`（`includeDeleted=0\|1`）；`GET …/notes/<noteId>`（列表 + 详情；详情还带 `attachments` 与附加的 `edgeInjection` 元数据；每条记录都带派生的 `archived:boolean`）；`POST …/notes/<noteId>/messages`（body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`；NDJSON；并发回合 → 409 JSON；mode/技能非法 → 400；墓碑化随笔 → 409 `note/deleted`；配置的回合超时（模型页，`0` = 无超时）先发 `error` 帧再取消）；`POST …/notes/<noteId>/stop`；`GET/POST/DELETE …/notes/<noteId>/attachments`（`POST ?name=<urlencoded>` 原始字节 ≤ `maxUploadBytes`，每根节点 ≤20 个 → 409 `note/attachment-limit`）；`GET …/notes/<noteId>/session`（`archived:true\|false\|null`）；归档/取消归档通过宿主原生 workspace controller |
+| 文档原文（只读） | `GET /api/library/documents/<docId>/article`（大纲 + `apiVersion:1`；未翻译 → `article:null` + `reason:'article-not-ready'`）；`GET …/article/outline`；`GET …/article/segment?noteId=`（本节点的种子解析切片 + 实际注入的 `[article-context]`；`noteId` 必填 → 400）。只读，从不返回整块正文 |
+| 文档关系图（宿主权威） | `GET …/graph`（幂等补齐 + 摘要）；`GET …/graph/nodes/<noteId>?includeDeleted=0\|1`（默认墓碑 404；`context` 是父链，仅在设置正数图预算时按字节上限截断）；`GET …/graph/edges/<edgeId>`（默认 removed/dangling 404；含 `label`）；`GET …/graph/audit?limit=&before=&nodeId=`；`POST …/graph/auto-label`（`{edgeId}` → 一次有界模型调用，失败保留空标签）；`POST …/graph/patches` 与 `POST …/graph`（符合 schema 的 GraphPatch：`setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`；墓碑语义、审计先于保存、响应含 `auditId`/`auditIds`） |
 | 文档证据树（宿主权威） | `GET/POST …/evidence`（摘要 / 添加 text·path·base64；内容寻址且幂等）；`GET …/evidence/<evidenceId>`（条目 + blob utf8/base64）；`GET …/evidence/query?id=&query=&tags=&kind=&noteId=`；`POST …/evidence/links`；`GET …/evidence/export` |
 | 旧版任务随笔 | `GET/POST /api/jobs/<id>/notes`；`GET/PATCH/DELETE /api/jobs/<id>/notes/<noteId>`；`POST /api/jobs/<id>/notes/<noteId>/chat`（NDJSON；仅 `reader.html` 兜底界面） |
 | 批次 | `GET/POST /api/batches`；`GET /api/batches/<id>`；`POST /api/batches/<id>/cancel`；`POST /api/batches/<id>/resume` |
@@ -407,7 +427,7 @@ bundle patch 只插入一行；在 profile patch 里编辑 `config` 即可调整
         equationRepair: vision   # vision = 页面裁图重建 + 确定性兜底（默认）
                                  # all = 别名；auto = 确定性结果可用时省调用；text = 旧版实验
         qaMode: full             # 质量门禁视觉检查：full | sample | off
-        reasoningEffort: ''      # '' = 适配器默认；off|low|high|max 控制插件 LLM 调用
+        reasoningEffort: ''      # '' = 适配器默认；bundle/任务级覆盖：off|low|high|max
         inlineReasoningEffort: low  # 行内公式修复阶段预算
         translateReferences: false  # 是否翻译参考文献列表
         provider: ''             # 空 = 使用默认模型选择
@@ -448,7 +468,9 @@ bundle patch 只插入一行；在 profile patch 里编辑 `config` 即可调整
 `maxTerms`：`0`（默认）表示由模型决定论文需要多少关键术语；4–64 的正值只是为兼容保留的软上限。每个
 术语恰好消耗一次 `web.search` 查询。
 
-`reasoningEffort` 控制插件 LLM 调用（词表、翻译、行间公式修复）的推理预算，`''` 保持适配器默认。
+`reasoningEffort` 控制插件 LLM 调用（词表、翻译、行间公式修复）的推理预算，`''` 保持适配器默认。这是
+bundle/任务级取值，与模型页是两个面：模型页只提供固定的 默认/Low/High/Max 四档，而直接的 bundle/任务
+级覆盖仍可传入 catalog 明确声明的 `off`。
 `inlineReasoningEffort`（默认 `low`）是大量短行内修复请求的专项预算；行间公式重建仍使用任务级预算。
 实际生效的分阶段预算通过 `GET /api/health` 的 `stageReasoning` 暴露。
 
@@ -557,12 +579,14 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
   （`manual`）。关系图删除会给笔记 JSON 打墓碑；随笔会话只通过宿主原生 `workspaceController` 归档/
   取消归档（可逆、从不硬删除、保留会话日志），且这些操作都有审计。旧的任务作用域随笔仍为兜底阅读器
   保留。
-- **原文访问有界且限定作用域** —— 随笔回合获得有界的 `[article-context]` 块（由最新已完成翻译的
-  ReaderModelV2 生成），原文本身只能通过本节点自己的四个 agent 作用域 `article_*` 工具访问；没有已
+- **原文访问受预算控制且限定作用域** —— 随笔回合获得 `[article-context]` 块（默认 `0` = 不限制，
+  设置正数预算后按预算截断；由最新已完成翻译的 ReaderModelV2 生成），原文本身只能通过本节点自己的
+  四个 agent 作用域 `article_*` 工具访问；没有已
   完成翻译的文档既不注入块，工具也返回 `{ok:false, reason:'article-not-ready'}`（从不抛错、从不编造
   文本）。HTTP 原文路由只读，只返回大纲/切片元数据与实际注入的切片，从不返回整块正文。
 - **附件留在随笔根目录内** —— 上传文件写入该根节点的 `attachments/` 目录（名称清洗并限长，每根 ≤20
-  个文件，每个 ≤ `maxUploadBytes`），通过随笔附件路由暴露，并以有界的 `[attachments-context]` 块注入；
+  个文件，每个 ≤ `maxUploadBytes`），通过随笔附件路由暴露，并以 `[attachments-context]` 块注入（默认
+  `0` = 不限制，设置正数预算后按预算截断）；
   用户消息文本从不被改写。它们是普通工作区文件，由随笔 agent 自己的文件工具读取，不是第二个存储后端。
 - **文档关系图由宿主权威** —— 只有宿主写 `<doc>/graph/`；随笔 agent 通过 agent 作用域的
   `graph_patch`/`graph_query` 工具或 HTTP patch 路由提交符合 schema 的 GraphPatch，两者共享同一条
@@ -611,19 +635,21 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
 | `[[block:<blockId>]]` | 把双语阅读器跳转到该块（`PTCompare.focusBlock`）；需要已翻译的文档。 |
 | `[[file:<path>]]` | 打开文档工作区文件预览；工作区外路径回退为复制路径提示。 |
 | `[[note:<noteId>]]` | 把工作台切换到该随笔。 |
-| `[skill-context]`、`[graph-context]`、`[edge-context]`、`[article-context]`、`[attachments-context]`、`[evidence-context]` | 注入随笔回合的有界上下文块；它们以 NDJSON 帧报告（`[evidence-context]` 除外，它是注入前缀的一部分），并从可见用户气泡中剥离。 |
+| `[skill-context]`、`[graph-context]`、`[edge-context]`、`[article-context]`、`[attachments-context]`、`[evidence-context]` | 注入随笔回合的上下文块（字节预算可配置，默认 `0` = 不限制）；它们以 NDJSON 帧报告（`[evidence-context]` 除外，它是注入前缀的一部分），并从可见用户气泡中剥离。 |
 | `引用:`、`句对:`、`页:`、`文本:` | `[edge-context]` 块内的行（种子/边载荷、句对、页码与文本）。 |
 | `关系:`、`边传递:`、`已删除父节点:` | `[graph-context]` 父链内的行（关系标签、500 字符边增量、墓碑化祖先）。 |
 | `[公式]` | 公式片段水合失败时替代裸 LaTeX 显示的阅读器徽章。 |
-| `…[truncated N bytes]` / `…[truncated]` | 有界上下文块使用的按码点安全截断标记。 |
+| `…[truncated N bytes]` / `…[truncated]` | 受预算控制的上下文块使用的按码点安全截断标记。 |
 
 ## 平台支持
 
 插件在本地运行，因此依赖本机环境：Python（含 PyMuPDF）负责提取与渲染，Chromium 内核浏览器负责打印
-最终 PDF。**环境** 标签页会检查两者并可安装缺失项。平台证据分层：**Windows** 已在维护者机器上完整
-验证；**macOS/Linux** 的平台分支有单元测试，mock 测试会在 GitHub Actions 的 `macos-latest` /
-`ubuntu-latest` 上运行，但真实 DSH + PyMuPDF + Chrome 运行**尚未验证**。完整矩阵、探测顺序、常见安装
-位置、排查方式与如何提交证据见 [PLATFORMS.md](PLATFORMS.md)。
+最终 PDF。**环境** 标签页会检查两者并可安装缺失项。平台状态：**Windows** 已在维护者机器上完整验证；
+**macOS** 的平台分支有单元测试，mock 测试会在 GitHub Actions 的 `macos-latest` 上运行，但真实
+DSH + PyMuPDF + Chrome 运行**等待用户验证**；**Linux** 未验证且当前**不列为维护目标**——平台探测
+代码保留，CI 的 `ubuntu-latest` mocked 分支仍会运行，但 CI 只证明分支逻辑，不代表真实运行；文档不
+声明 Linux 支持。完整矩阵、探测顺序、常见安装位置、排查方式与如何提交 macOS 证据见
+[PLATFORMS.md](PLATFORMS.md)。
 
 ## 已知限制
 
@@ -660,7 +686,7 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
   触发。`graph/query?start=` 对已删除/未知起点默认返回 404，BFS 会过滤已删除/悬空项。关系图节点/边
   上限为 500/2000。`.bak` 恢复可能回退最近的墓碑，但审计日志仍保留记录。拖拽改父刻意未实现（改用父
   节点选择器）；真实拖拽/缩放/浮层手感与真实规模下的 500/2000 上限属于用户验收。
-- **原文访问有界且尽力而为**：原文索引由最新已完成翻译的 ReaderModelV2 派生（完成/删除会使索引失效），
+- **原文访问受预算控制且尽力而为**：原文索引由最新已完成翻译的 ReaderModelV2 派生（完成/删除会使索引失效），
   因此没有已完成任务的论文没有 `[article-context]`，所有原文工具都回答 `article-not-ready`。
   `article_read` 的 `page` 从该页第一个块开始向后继续（不是页面过滤器），仅引用的种子若超出块文本上限
   可能解析不到切片（`matchedBy:'none'`）。HTTP 路由从不返回整块正文。
@@ -685,11 +711,15 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
   （`doc.json`、`source/link.json`、`output/job-*.json`、`output/preview/**`）对浏览器隐藏。插件自管
   `notes/`、`graph/`、`evidence/` 树可读/可列，但每次写/删/建目录都需要一次性用户审批；待处理审批只在
   进程内存中（插件重载即丢失）。
-- 连续结构化阅读器是阅读视图，不是同步块编辑器：两栏各自滚动、从不自动对齐。结构按提取样式在块级别
-  恢复——段落级粗体/斜体不逐字保留，表格保持原始裁图。近似的 1:N/N:M 组会被标记；低置信度对齐绝不会
+- 连续结构化阅读器是阅读视图，不是同步块编辑器：两栏各自滚动，只在需要时对齐（一次性双击，或自动对齐
+  开启时悬停配对变化）；缩放/分屏/窗口变化后不会持续保持。结构按提取样式在块级别恢复——段落级
+  粗体/斜体不逐字保留，表格保持原始裁图。近似的 1:N/N:M 组会被标记；低置信度对齐绝不会
   呈现为 1:1；未翻译块带徽章且不会画成配对。长文档按每栏 24 块分段懒挂载（无窗口回收）。打印会先渲染
   并水合所有内容，但**两栏在每张打印页上并非左右并排**：Chrome 会把超高的两栏网格按列拆分（原文页在前，
   译文页在后）——这是已知的后续事项。
+- “不限制”（`0`）只移除插件侧上限，不代表模型侧没有上限：超大论文或随笔语料会一次性发送，仍可能触发
+  模型的上下文/输出限制，因此模型页仍提供正数批处理/上下文上限。本版本未实现多智能体协作；所有阶段
+  都使用配置的单一路由。
 - 阅读器要求 `ReaderModelV2`（`version:2`）：v1 载荷在 `reader.html` 显示可读的“阅读数据版本过旧”
   状态，工作台在 404/409/v1/挂载失败时回退到 `reader.html` iframe。失败任务 → `reader.html` 的回退
   路径只有静态/HTTP mock 证据覆盖。
@@ -760,7 +790,8 @@ npm run ci              # 以上全部
 - 套件是 mocked/离线的：只用 Node 内置模块、临时目录、内置样本与假服务——不需要 DSH Host、浏览器或
   模型调用。平台相关行为由 `tools/test_platform.mjs` 覆盖（venv 路径、解释器/浏览器候选、
   `resolvePython`/`resolveChrome` 顺序、无头 Chrome argv、工作区路径规则），模型配置由
-  `tools/test_model_settings.mjs` 覆盖，模型面板由 `tools/test_models_ui.mjs` 覆盖。
+  `tools/test_model_settings.mjs` 覆盖，模型面板由 `tools/test_models_ui.mjs` 覆盖，阅读器自动对齐/
+  高亮契约由 `tools/test_reader_align.mjs` 覆盖（静态源码检查 + DOM shim 行为测试）。
 - CI（`.github/workflows/ci.yml`）在每次 push/PR 运行两个 job：`verify` 在 ubuntu-latest 上跑
   Node 20 / 22 / 24 矩阵（workflow-YAML lint、对所有已跟踪 `.js`/`.mjs` 执行 `node --check`、
   `python -m py_compile`、严格模式 mocked 套件、仓库卫生门禁与 npm tarball 审计）；`cross-platform`

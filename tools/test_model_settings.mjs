@@ -1,5 +1,12 @@
+#!/usr/bin/env node
 /**
- * PT-16 mocked tests for `lib/model-settings.js` (contract §4.1 / §4.2).
+ * PT-16/PT-17 mocked tests for `lib/model-settings.js` (contract §3.1 / §3.2).
+ *
+ * PT-17 focus: every budget defaults to `0` = **unlimited** (not "off"), the
+ * "generous" presets are advertised, reasoning effort accepts the four tiers
+ * `''|low|high|max` (with `off`/`default` legacy migration), saving an effort no
+ * model advertises is allowed, and health/report JSON never contains
+ * `Infinity`/`NaN`.
  *
  * Everything runs in OS temp directories (never in the real
  * `.dsh-paper-translator` state). The model catalog and the Host context are
@@ -66,6 +73,53 @@ async function writeConfig(dir, value) {
   return text;
 }
 
+/**
+ * Assert a JSON projection contains no `Infinity`/`NaN` number anywhere.
+ * `JSON.stringify` would silently turn them into `null`, so walk the object.
+ */
+function assertNoNonFiniteNumbers(value, label, seen = new Set()) {
+  if (typeof value === 'number') {
+    assert.ok(Number.isFinite(value), `${label} must not contain Infinity/NaN (saw ${value})`);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  for (const [key, child] of Object.entries(value)) assertNoNonFiniteNumbers(child, `${label}.${key}`, seen);
+}
+
+/** The expected default document, written out independently of MODEL_LIMITS. */
+function expectedDefaults() {
+  return {
+    version: 1,
+    translation: {
+      provider: '',
+      model: '',
+      reasoningEffort: '',
+      batchChars: 0,
+      batchBlocks: 0,
+      concurrency: 8,
+      stageReasoning: { glossary: '', translate: '', equation: '', qa: '' },
+    },
+    notes: {
+      provider: '',
+      model: '',
+      reasoningEffort: '',
+      context: { graph: 0, edge: 0, article: 0, attachments: 0 },
+      turnTimeoutMinutes: 0,
+    },
+  };
+}
+
+/** The "generous" presets the settings panel offers (§3.1). */
+const EXPECTED_PRESETS = {
+  translation: { batchChars: 60000, batchBlocks: 100, concurrency: 8 },
+  notes: {
+    context: { graph: 200000, edge: 200000, article: 200000, attachments: 100000 },
+    turnTimeoutMinutes: 120,
+  },
+};
+
 /** The deployed `sessionController.modelCatalog()` shape (a test stub). */
 function dshCatalog() {
   return {
@@ -124,14 +178,21 @@ async function expectSaveError(settings, patch, code = 'models/invalid-config') 
 }
 
 /* ------------------------------------------------------------ defaults + load */
-section('defaults: get() before load, load() without a file, static accessors');
+section('defaults: 0 = unlimited everywhere, concurrency 8, presets advertised');
 {
   const { settings, dir, logs } = makeSettings('defaults');
   assert.deepEqual(settings.get(), defaultModelConfig());
+  assert.deepEqual(defaultModelConfig(), expectedDefaults());
   assert.equal(settings.noteRoute(), null);
-  assert.deepEqual(settings.noteContextBudgets(), { graph: 5000, edge: 4000, article: 2200, attachments: 1200 });
-  assert.equal(settings.noteTurnTimeoutMs(), 10 * 60 * 1000);
-  assert.deepEqual(settings.translationOptions(), { batchChars: 6000, batchBlocks: 8, concurrency: 5 });
+  assert.deepEqual(settings.noteContextBudgets(), { graph: 0, edge: 0, article: 0, attachments: 0 });
+  assert.equal(settings.noteTurnTimeoutMs(), 0, '0 must mean "no timeout", not a 0 ms timer');
+  assert.deepEqual(settings.translationOptions(), { batchChars: 0, batchBlocks: 0, concurrency: 8 });
+  assert.deepEqual(
+    MODEL_LIMITS.reasoningEfforts,
+    ['', 'low', 'high', 'max'],
+    'the four selectable reasoning tiers',
+  );
+  assert.deepEqual(MODEL_LIMITS.presets, EXPECTED_PRESETS);
 
   const value = await settings.load();
   assert.deepEqual(value, defaultModelConfig());
@@ -141,10 +202,16 @@ section('defaults: get() before load, load() without a file, static accessors');
   const health = settings.healthSummary();
   assert.equal(health.loaded, true);
   assert.equal(health.source, 'default');
-  assert.equal(health.translation.batchChars, 6000);
-  assert.equal(health.notes.turnTimeoutMinutes, 10);
+  assert.equal(health.translation.batchChars, 0);
+  assert.equal(health.translation.batchBlocks, 0);
+  assert.equal(health.translation.concurrency, 8);
+  assert.deepEqual(health.notes.context, { graph: 0, edge: 0, article: 0, attachments: 0 });
+  assert.equal(health.notes.turnTimeoutMinutes, 0);
+  assert.deepEqual(health.reasoningEfforts, ['', 'low', 'high', 'max']);
+  assert.deepEqual(health.presets, EXPECTED_PRESETS);
   assert.deepEqual(health.catalog, { available: false, providers: 0, models: 0 });
   assert.equal(JSON.stringify(health).includes('apiKey'), false);
+  assertNoNonFiniteNumbers(health, 'healthSummary');
 
   assert.throws(() => createModelSettings({}), /stateRoot is required/);
 }
@@ -169,9 +236,9 @@ section('load: corrupt / invalid / oversized files fall back to defaults and are
   assert.deepEqual(await nullFile.settings.load(), defaultModelConfig());
 
   const partial = makeSettings('load-partial');
-  await writeConfig(partial.dir, { translation: { batchChars: 99, concurrency: '7' } });
+  await writeConfig(partial.dir, { translation: { batchChars: -1, concurrency: '7' } });
   const partialValue = await partial.settings.load();
-  assert.equal(partialValue.translation.batchChars, 6000, 'out-of-range field falls back to its default');
+  assert.equal(partialValue.translation.batchChars, 0, 'out-of-range field falls back to its new default (0)');
   assert.equal(partialValue.translation.concurrency, 7, 'numeric strings are accepted');
   assert.ok(partial.logs.some((line) => line.includes('translation.batchChars')), partial.logs.join('\n'));
 
@@ -189,11 +256,92 @@ section('load: corrupt / invalid / oversized files fall back to defaults and are
   assert.equal(savedValue.translation.provider, 'alpha');
   assert.equal(savedValue.translation.model, 'alpha-pro');
   assert.equal(savedValue.translation.reasoningEffort, 'high');
-  assert.equal(savedRoute.settings.translationOptions().batchChars, 6000);
+  assert.equal(savedRoute.settings.translationOptions().batchChars, 0, 'missing budget fields use the new default 0');
+}
+
+/* ------------------------------------------------ PT-17 legacy file migration */
+section('legacy file migration: old positive budgets are respected, off/default → "", missing fields → new limits');
+{
+  // An untouched PT-16 file: every old default is a legal PT-17 positive budget,
+  // so it is preserved verbatim (the user can press "reset" to get 0 = unlimited).
+  const legacy = makeSettings('legacy-values');
+  await writeConfig(legacy.dir, {
+    version: 1,
+    translation: {
+      provider: 'alpha',
+      model: 'alpha-pro',
+      reasoningEffort: 'off',
+      batchChars: 6000,
+      batchBlocks: 8,
+      concurrency: 5,
+      stageReasoning: { glossary: 'off', translate: 'default', equation: 'high', qa: '' },
+    },
+    notes: {
+      provider: '',
+      model: '',
+      reasoningEffort: 'off',
+      context: { graph: 5000, edge: 4000, article: 2200, attachments: 1200 },
+      turnTimeoutMinutes: 10,
+    },
+  });
+  const migrated = await legacy.settings.load();
+  assert.equal(migrated.translation.batchChars, 6000, 'an existing positive batchChars is preserved');
+  assert.equal(migrated.translation.batchBlocks, 8);
+  assert.equal(migrated.translation.concurrency, 5);
+  assert.deepEqual(migrated.notes.context, { graph: 5000, edge: 4000, article: 2200, attachments: 1200 });
+  assert.equal(migrated.notes.turnTimeoutMinutes, 10);
+  // Legacy effort aliases are normalized with a warning for the old 'off' tier.
+  assert.equal(migrated.translation.reasoningEffort, '');
+  assert.equal(migrated.notes.reasoningEffort, '');
+  assert.equal(migrated.translation.stageReasoning.glossary, '');
+  assert.equal(migrated.translation.stageReasoning.translate, '');
+  assert.equal(migrated.translation.stageReasoning.equation, 'high');
+  const offWarnings = legacy.logs.filter((line) => line.includes('legacy value "off"'));
+  assert.equal(offWarnings.length, 3, `translation/notes/glossary "off" warnings: ${legacy.logs.join('\n')}`);
+  assert.deepEqual(legacy.settings.translationOptions(), { batchChars: 6000, batchBlocks: 8, concurrency: 5 });
+  assert.deepEqual(legacy.settings.noteContextBudgets(), { graph: 5000, edge: 4000, article: 2200, attachments: 1200 });
+  assert.equal(legacy.settings.noteTurnTimeoutMs(), 10 * 60 * 1000);
+
+  // A file that still holds *exactly* the untouched PT-16 defaults is upgraded
+  // once to the new "unlimited" defaults (no conscious tuning to preserve).
+  const untouched = makeSettings('legacy-untouched-defaults');
+  await writeConfig(untouched.dir, {
+    version: 1,
+    translation: {
+      provider: '',
+      model: '',
+      reasoningEffort: '',
+      batchChars: 6000,
+      batchBlocks: 8,
+      concurrency: 5,
+      stageReasoning: { glossary: '', translate: '', equation: '', qa: '' },
+    },
+    notes: {
+      provider: '',
+      model: '',
+      reasoningEffort: '',
+      context: { graph: 5000, edge: 4000, article: 2200, attachments: 1200 },
+      turnTimeoutMinutes: 10,
+    },
+  });
+  const untouchedLoaded = await untouched.settings.load();
+  assert.deepEqual(untouchedLoaded, defaultModelConfig(), 'untouched PT-16 defaults upgrade to PT-17 defaults');
+  assert.ok(untouched.logs.some((line) => line.includes('untouched PT-16 default budgets upgraded')),
+    untouched.logs.join('\n'));
+
+  // A partially written file gets the *new* defaults for missing fields.
+  const partialLegacy = makeSettings('legacy-partial');
+  await writeConfig(partialLegacy.dir, { translation: { provider: 'alpha' }, notes: { context: { article: 777 } } });
+  const partialMigrated = await partialLegacy.settings.load();
+  assert.equal(partialMigrated.translation.batchChars, 0);
+  assert.equal(partialMigrated.translation.batchBlocks, 0);
+  assert.equal(partialMigrated.translation.concurrency, 8);
+  assert.deepEqual(partialMigrated.notes.context, { graph: 0, edge: 0, article: 777, attachments: 0 });
+  assert.equal(partialMigrated.notes.turnTimeoutMinutes, 0);
 }
 
 /* ------------------------------------------------------- normalizeModelConfig */
-section('normalizeModelConfig: boundaries, enums, unknown keys, version, shape');
+section('normalizeModelConfig: 0 = unlimited boundaries, four effort tiers, unknown keys, version');
 {
   assert.deepEqual(normalizeModelConfig(undefined), {
     ok: true, value: defaultModelConfig(), errors: [], warnings: ['model-config is empty; using defaults'],
@@ -209,25 +357,34 @@ section('normalizeModelConfig: boundaries, enums, unknown keys, version, shape')
   assert.deepEqual(full.value, defaultModelConfig());
   assert.deepEqual(full.errors, []);
 
-  const bounds = normalizeModelConfig({
-    translation: { batchChars: 1000, batchBlocks: 1, concurrency: 10 },
-    notes: { context: { graph: 0, edge: 100000, article: 0, attachments: 100000 }, turnTimeoutMinutes: 60 },
+  // 0 is the legal "unlimited" end of every budget range; 0 is NOT out of range.
+  const zero = normalizeModelConfig({
+    translation: { batchChars: 0, batchBlocks: 0, concurrency: 1 },
+    notes: { context: { graph: 0, edge: 0, article: 0, attachments: 0 }, turnTimeoutMinutes: 0 },
   });
-  assert.equal(bounds.ok, true, JSON.stringify(bounds.errors));
-  assert.equal(bounds.value.translation.batchChars, 1000);
-  assert.equal(bounds.value.translation.batchBlocks, 1);
-  assert.equal(bounds.value.translation.concurrency, 10);
-  assert.deepEqual(bounds.value.notes.context, { graph: 0, edge: 100000, article: 0, attachments: 100000 });
-  assert.equal(bounds.value.notes.turnTimeoutMinutes, 60);
+  assert.equal(zero.ok, true, JSON.stringify(zero.errors));
+  assert.equal(zero.value.translation.batchChars, 0);
+  assert.equal(zero.value.translation.batchBlocks, 0);
+  assert.equal(zero.value.translation.concurrency, 1);
+  assert.deepEqual(zero.value.notes.context, { graph: 0, edge: 0, article: 0, attachments: 0 });
+  assert.equal(zero.value.notes.turnTimeoutMinutes, 0);
 
+  // Each range's upper bound is accepted.
   const upper = normalizeModelConfig({
-    translation: { batchChars: 20000, batchBlocks: 20 },
-    notes: { turnTimeoutMinutes: 1 },
+    translation: { batchChars: 1000000, batchBlocks: 1000, concurrency: 32 },
+    notes: {
+      context: { graph: 1000000, edge: 1000000, article: 1000000, attachments: 1000000 },
+      turnTimeoutMinutes: 1440,
+    },
   });
-  assert.equal(upper.ok, true);
-  assert.equal(upper.value.translation.batchChars, 20000);
-  assert.equal(upper.value.translation.batchBlocks, 20);
-  assert.equal(upper.value.notes.turnTimeoutMinutes, 1);
+  assert.equal(upper.ok, true, JSON.stringify(upper.errors));
+  assert.equal(upper.value.translation.batchChars, 1000000);
+  assert.equal(upper.value.translation.batchBlocks, 1000);
+  assert.equal(upper.value.translation.concurrency, 32);
+  assert.deepEqual(upper.value.notes.context, {
+    graph: 1000000, edge: 1000000, article: 1000000, attachments: 1000000,
+  });
+  assert.equal(upper.value.notes.turnTimeoutMinutes, 1440);
 
   /** Assert one invalid scalar is reported and the field keeps its default. */
   function expectInvalid(patch, needle) {
@@ -240,25 +397,44 @@ section('normalizeModelConfig: boundaries, enums, unknown keys, version, shape')
     return result;
   }
 
-  for (const bad of [999, 20001, 1.5, 'abc', null, true]) {
+  for (const bad of [-1, 1000001, 1.5, 'abc', null, true]) {
     const result = expectInvalid({ translation: { batchChars: bad } }, 'translation.batchChars');
-    assert.equal(result.value.translation.batchChars, 6000);
+    assert.equal(result.value.translation.batchChars, 0);
   }
   assert.equal(normalizeModelConfig({ translation: { batchChars: 6000.5 } }).ok, false);
   assert.equal(normalizeModelConfig({ translation: { batchChars: '6000' } }).value.translation.batchChars, 6000);
   assert.equal(normalizeModelConfig({ translation: { batchChars: ' 1200 ' } }).value.translation.batchChars, 1200);
-  expectInvalid({ translation: { batchBlocks: 0 } }, 'translation.batchBlocks');
-  expectInvalid({ translation: { batchBlocks: 21 } }, 'translation.batchBlocks');
+  assert.equal(normalizeModelConfig({ translation: { batchBlocks: 0 } }).ok, true);
+  expectInvalid({ translation: { batchBlocks: -1 } }, 'translation.batchBlocks');
+  expectInvalid({ translation: { batchBlocks: 1001 } }, 'translation.batchBlocks');
   expectInvalid({ translation: { concurrency: 0 } }, 'translation.concurrency');
-  expectInvalid({ translation: { concurrency: 11 } }, 'translation.concurrency');
-  expectInvalid({ notes: { turnTimeoutMinutes: 0 } }, 'notes.turnTimeoutMinutes');
-  expectInvalid({ notes: { turnTimeoutMinutes: 61 } }, 'notes.turnTimeoutMinutes');
+  expectInvalid({ translation: { concurrency: 33 } }, 'translation.concurrency');
+  assert.equal(normalizeModelConfig({ notes: { turnTimeoutMinutes: 0 } }).ok, true);
+  expectInvalid({ notes: { turnTimeoutMinutes: -1 } }, 'notes.turnTimeoutMinutes');
+  expectInvalid({ notes: { turnTimeoutMinutes: 1441 } }, 'notes.turnTimeoutMinutes');
   expectInvalid({ notes: { context: { graph: -1 } } }, 'notes.context.graph');
-  expectInvalid({ notes: { context: { edge: 100001 } } }, 'notes.context.edge');
+  expectInvalid({ notes: { context: { edge: 1000001 } } }, 'notes.context.edge');
 
+  // Reasoning effort: four tiers, case-insensitive; 'default' and 'off' are
+  // legacy aliases normalized to '' (only 'off' warns).
   assert.equal(normalizeModelConfig({ translation: { reasoningEffort: 'HIGH' } }).value.translation.reasoningEffort, 'high');
+  const defaultAlias = normalizeModelConfig({ translation: { reasoningEffort: 'default' } });
+  assert.equal(defaultAlias.ok, true, JSON.stringify(defaultAlias.errors));
+  assert.equal(defaultAlias.value.translation.reasoningEffort, '');
+  assert.deepEqual(defaultAlias.warnings, [], '"default" is a silent alias for ""');
+  const offAlias = normalizeModelConfig({
+    translation: { reasoningEffort: ' OFF ', stageReasoning: { qa: 'Off' } },
+    notes: { reasoningEffort: 'off' },
+  });
+  assert.equal(offAlias.ok, true, JSON.stringify(offAlias.errors));
+  assert.equal(offAlias.value.translation.reasoningEffort, '');
+  assert.equal(offAlias.value.translation.stageReasoning.qa, '');
+  assert.equal(offAlias.value.notes.reasoningEffort, '');
+  assert.equal(offAlias.warnings.filter((line) => line.includes('legacy value "off"')).length, 3,
+    JSON.stringify(offAlias.warnings));
   expectInvalid({ translation: { reasoningEffort: 'medium' } }, 'translation.reasoningEffort');
   expectInvalid({ translation: { reasoningEffort: 42 } }, 'translation.reasoningEffort');
+  expectInvalid({ translation: { stageReasoning: { equation: 'huge' } } }, 'translation.stageReasoning.equation');
   expectInvalid({ notes: { reasoningEffort: 'huge' } }, 'notes.reasoningEffort');
 
   expectInvalid({ translation: { provider: 7 } }, 'translation.provider');
@@ -302,7 +478,8 @@ section('mergeModelConfig: deep merge, unknown keys, invalid patch shape');
   assert.equal(merged.value.translation.stageReasoning.equation, 'max');
   assert.equal(merged.value.translation.stageReasoning.glossary, '');
   assert.equal(merged.value.notes.context.graph, 0);
-  assert.equal(merged.value.notes.context.edge, 4000);
+  assert.equal(merged.value.notes.context.edge, 0, 'missing merged fields keep the new default 0');
+  assert.equal(merged.value.translation.concurrency, 8);
 
   const unknown = mergeModelConfig(defaultModelConfig(), { nope: 1, translation: { what: 2 } });
   assert.ok(unknown.warnings.some((line) => line.includes('"nope"')));
@@ -328,7 +505,8 @@ section('save: validation against the catalog, persistence, changed flag, no par
   assert.equal(first.value.translation.provider, 'alpha');
   assert.equal(first.value.translation.model, 'alpha-pro');
   assert.equal(first.value.translation.reasoningEffort, 'high');
-  assert.equal(first.value.translation.batchChars, 6000, 'unrelated defaults stay');
+  assert.equal(first.value.translation.batchChars, 0, 'unrelated defaults stay (0 = unlimited)');
+  assert.equal(first.value.notes.turnTimeoutMinutes, 0);
   const persisted = JSON.parse(await fsp.readFile(configFile(dir), 'utf8'));
   assert.deepEqual(persisted, first.value);
   assert.deepEqual(await settings.load(), first.value);
@@ -343,11 +521,11 @@ section('save: validation against the catalog, persistence, changed flag, no par
   const expectedRejects = [
     [{ translation: { provider: 'nope' } }, 'not available in the model catalog'],
     [{ translation: { provider: 'alpha', model: 'nope' } }, 'not available for provider'],
-    [{ translation: { provider: 'beta', model: 'beta-1', reasoningEffort: 'off' } }, 'not supported by beta/beta-1'],
-    [{ translation: { provider: 'alpha', model: 'alpha-lite', reasoningEffort: 'high' } }, 'declares no reasoning efforts'],
     [{ notes: { provider: 'nope', model: 'x' } }, 'notes.provider'],
-    [{ translation: { batchChars: 5 } }, 'translation.batchChars'],
-    [{ notes: { turnTimeoutMinutes: 0 } }, 'notes.turnTimeoutMinutes'],
+    [{ translation: { batchChars: 1000001 } }, 'translation.batchChars'],
+    [{ translation: { batchBlocks: 1001 } }, 'translation.batchBlocks'],
+    [{ translation: { concurrency: 33 } }, 'translation.concurrency'],
+    [{ notes: { turnTimeoutMinutes: 1441 } }, 'notes.turnTimeoutMinutes'],
   ];
   for (const [patch, needle] of expectedRejects) {
     let failure = null;
@@ -362,6 +540,40 @@ section('save: validation against the catalog, persistence, changed flag, no par
     assert.ok(failure.errors.some((line) => line.includes(needle)), JSON.stringify(failure.errors));
     assert.equal(await fsp.readFile(configFile(dir), 'utf8'), before, `failed save must not touch the file: ${JSON.stringify(patch)}`);
   }
+
+  // PT-17 §3.1: the four effort tiers are always accepted — a model that does
+  // not advertise them (or advertises none at all) must not block the save.
+  const lite = await settings.save({
+    translation: { provider: 'alpha', model: 'alpha-lite', reasoningEffort: 'max' },
+  });
+  assert.equal(lite.changed, true);
+  assert.equal(settings.get().translation.model, 'alpha-lite');
+  assert.equal(settings.get().translation.reasoningEffort, 'max');
+  const beta = await settings.save({
+    translation: { provider: 'beta', model: 'beta-1', reasoningEffort: 'low' },
+  });
+  assert.equal(beta.changed, true);
+  assert.equal(settings.get().translation.reasoningEffort, 'low');
+
+  // A legacy 'off' effort is migrated to '' on save with a warning (not a 400).
+  const offSave = await settings.save({ translation: { provider: 'alpha', model: 'alpha-pro', reasoningEffort: 'off' } });
+  assert.equal(offSave.value.translation.reasoningEffort, '');
+  assert.ok(logs.some((line) => line.includes('legacy value "off"')), logs.join('\n'));
+  await settings.save({ translation: { reasoningEffort: 'default' } });
+  assert.equal(settings.get().translation.reasoningEffort, '');
+
+  // 0 = unlimited round-trips through the file.
+  await settings.save({
+    translation: { batchChars: 0, batchBlocks: 0, concurrency: 8 },
+    notes: { context: { graph: 0, edge: 0, article: 0, attachments: 0 }, turnTimeoutMinutes: 0 },
+  });
+  const unlimited = JSON.parse(await fsp.readFile(configFile(dir), 'utf8'));
+  assert.deepEqual(unlimited.translation.batchChars, 0);
+  assert.deepEqual(unlimited.translation.batchBlocks, 0);
+  assert.deepEqual(unlimited.notes.context, { graph: 0, edge: 0, article: 0, attachments: 0 });
+  assert.equal(unlimited.notes.turnTimeoutMinutes, 0);
+  assert.deepEqual(settings.translationOptions(), { batchChars: 0, batchBlocks: 0, concurrency: 8 });
+  assert.equal(settings.noteTurnTimeoutMs(), 0);
 
   // A model without a provider is meaningless on a fresh default document too.
   for (const patch of [
@@ -455,7 +667,7 @@ section('save: catalog unavailable refuses route settings and writes nothing');
     assert.equal(error.code, 'models/catalog-unavailable');
     return true;
   });
-  assert.equal(flaky.settings.get().translation.batchChars, 6000, 'the failed save did not persist');
+  assert.equal(flaky.settings.get().translation.batchChars, 0, 'the failed save did not persist');
   assert.equal(flaky.settings.get().translation.provider, 'alpha');
 
   // A catalog-less instance can still change pure numeric settings when no
@@ -489,9 +701,9 @@ section('translationRoute / stageRoute: empty settings never override the base r
   assert.equal(reasoningOnly.reasoningEffort, 'max');
 
   // Per-stage overrides: only a non-empty, valid stage value replaces the effort.
-  await settings.save({ translation: { stageReasoning: { glossary: 'high', translate: 'off' } } });
+  await settings.save({ translation: { stageReasoning: { glossary: 'high', translate: 'low' } } });
   assert.deepEqual(settings.stageRoute(base, 'glossary'), { ...base, reasoningEffort: 'high' });
-  assert.deepEqual(settings.stageRoute(base, 'translate'), { ...base, reasoningEffort: 'off' });
+  assert.deepEqual(settings.stageRoute(base, 'translate'), { ...base, reasoningEffort: 'low' });
   assert.deepEqual(settings.stageRoute(base, 'qa'), base);
   assert.deepEqual(settings.stageRoute(base, 'unknown-stage'), base);
   assert.deepEqual(settings.stageRoute(base, ''), base);
@@ -499,6 +711,11 @@ section('translationRoute / stageRoute: empty settings never override the base r
   // stageRoute over an already-overridden route only changes the effort field.
   const withUsage = settings.stageRoute({ ...base }, 'glossary');
   assert.equal(withUsage.usage, base.usage);
+
+  // A legacy 'off' stage override is migrated to '' and no longer overrides.
+  await settings.save({ translation: { stageReasoning: { translate: 'off' } } });
+  assert.equal(settings.get().translation.stageReasoning.translate, '');
+  assert.deepEqual(settings.stageRoute(base, 'translate'), base);
 
   // Clearing a stage override restores the default behavior.
   await settings.save({ translation: { stageReasoning: { glossary: '' } } });
@@ -519,7 +736,7 @@ section('noteRoute: null until anything is configured, clone-safe budgets, timeo
 
   const budgets = settings.noteContextBudgets();
   budgets.graph = 1;
-  assert.equal(settings.noteContextBudgets().graph, 5000, 'noteContextBudgets returns a detached copy');
+  assert.equal(settings.noteContextBudgets().graph, 0, 'noteContextBudgets returns a detached copy (0 default)');
 
   await settings.save({ notes: { context: { graph: 0, edge: 0, article: 0, attachments: 0 }, turnTimeoutMinutes: 30 } });
   assert.deepEqual(settings.noteContextBudgets(), { graph: 0, edge: 0, article: 0, attachments: 0 });
@@ -759,6 +976,12 @@ section('catalog: normalization from the deployed DSH shape and the 30 s cache')
   // Non-object input and a rejected provider are reported as unavailable.
   assert.equal(normalizeModelCatalog(null).unavailable, true);
   assert.equal(normalizeModelCatalog('nope').unavailable, true);
+  // The DSH default selection is a projection: keep whatever effort id it
+  // advertises (the plugin's own setting is restricted separately).
+  assert.deepEqual(
+    normalizeModelCatalog({ default: { provider: 'p', model: 'm', reasoningEffort: 'OFF' }, groups: [] }).defaultSelection,
+    { provider: 'p', model: 'm', reasoningEffort: 'off' },
+  );
   const noSource = makeSettings('catalog-no-source');
   const unavailable = await noSource.settings.catalog();
   assert.equal(unavailable.unavailable, true);
@@ -866,7 +1089,13 @@ section('collectModelReport: effective sources, provider apiKey status, safety')
   });
   assert.deepEqual(report.settings, defaultModelConfig());
   assert.equal(report.catalog.providers.length, 3);
-  assert.deepEqual(report.limits.translation.batchChars, { min: 1000, max: 20000, default: 6000 });
+  assert.deepEqual(report.limits.translation.batchChars, { min: 0, max: 1000000, default: 0 });
+  assert.deepEqual(report.limits.translation.batchBlocks, { min: 0, max: 1000, default: 0 });
+  assert.deepEqual(report.limits.translation.concurrency, { min: 1, max: 32, default: 8 });
+  assert.deepEqual(report.limits.notes.turnTimeoutMinutes, { min: 0, max: 1440, default: 0 });
+  assert.deepEqual(report.reasoningEfforts, ['', 'low', 'high', 'max']);
+  assert.deepEqual(report.presets, EXPECTED_PRESETS);
+  assertNoNonFiniteNumbers(report, 'collectModelReport');
   assert.equal(report.effective.translation.source, 'dsh-default');
   assert.equal(report.effective.translation.provider, 'base-provider');
   assert.equal(report.effective.translation.reasoningEffort, 'high');
@@ -942,6 +1171,36 @@ section('collectModelReport: effective sources, provider apiKey status, safety')
   assert.equal(JSON.stringify(editorReport).includes('sk-live'), false);
 }
 
+section('PT-17 §3.1: health never leaks Infinity/NaN, 0 = unlimited is reported verbatim');
+{
+  const { settings } = makeSettings('health-max', { catalogProvider: catalogStub });
+  await settings.save({
+    translation: { provider: 'alpha', model: 'alpha-pro', batchChars: 1000000, batchBlocks: 1000, concurrency: 32 },
+    notes: {
+      context: { graph: 1000000, edge: 1000000, article: 1000000, attachments: 1000000 },
+      turnTimeoutMinutes: 1440,
+    },
+  });
+  const health = settings.healthSummary();
+  assert.equal(health.translation.batchChars, 1000000);
+  assert.equal(health.notes.turnTimeoutMinutes, 1440);
+  assert.deepEqual(health.reasoningEfforts, ['', 'low', 'high', 'max']);
+  assert.deepEqual(health.presets, EXPECTED_PRESETS);
+  assertNoNonFiniteNumbers(health, 'healthSummary(max)');
+
+  await settings.save({
+    translation: { batchChars: 0, batchBlocks: 0, concurrency: 8 },
+    notes: { context: { graph: 0, edge: 0, article: 0, attachments: 0 }, turnTimeoutMinutes: 0 },
+  });
+  const unlimitedHealth = settings.healthSummary();
+  assert.equal(unlimitedHealth.translation.batchChars, 0, '0 stays 0 in health (the consumer maps 0 to unlimited)');
+  assert.equal(unlimitedHealth.translation.batchBlocks, 0);
+  assert.equal(unlimitedHealth.notes.turnTimeoutMinutes, 0);
+  assert.deepEqual(unlimitedHealth.notes.context, { graph: 0, edge: 0, article: 0, attachments: 0 });
+  assertNoNonFiniteNumbers(unlimitedHealth, 'healthSummary(unlimited)');
+  assert.equal(settings.noteTurnTimeoutMs(), 0, 'a 0-minute timeout stays 0 ms (no timeout), never NaN');
+}
+
 section('ModelSettingsError: shape the Host route forwards');
 {
   const error = new ModelSettingsError('bad', { errors: ['a', 'b'] });
@@ -952,7 +1211,9 @@ section('ModelSettingsError: shape the Host route forwards');
   assert.deepEqual(error.errors, ['a', 'b']);
   const custom = new ModelSettingsError('missing key ref', { code: 'models/no-api-key-ref', status: 400 });
   assert.equal(custom.code, 'models/no-api-key-ref');
-  assert.equal(MODEL_LIMITS.notes.context.graph.max, 100000);
+  assert.equal(MODEL_LIMITS.notes.context.graph.max, 1000000);
+  assert.deepEqual(MODEL_LIMITS.reasoningEfforts, ['', 'low', 'high', 'max']);
+  assert.deepEqual(MODEL_LIMITS.presets, EXPECTED_PRESETS);
 }
 
 console.log(`\n[test_model_settings] ${sectionCount} sections passed`);

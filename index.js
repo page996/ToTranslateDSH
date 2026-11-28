@@ -272,8 +272,12 @@ function edgeContextString(value) {
  * @returns {{text:string, bytes:number, chars:number, truncated:boolean, source:'seed'|'edge'}|null}
  */
 function buildEdgeContext(note, budgetBytes = MAX_EDGE_CONTEXT_BYTES) {
-  const budget = Number.isFinite(Number(budgetBytes)) ? Math.max(0, Math.trunc(Number(budgetBytes))) : MAX_EDGE_CONTEXT_BYTES;
-  if (budget <= 0) return null;
+  const rawBudget = Number(budgetBytes);
+  // PT-17: 0 means "no limit"; positive values cap the block; invalid values
+  // keep the documented default.
+  const budget = rawBudget === 0
+    ? Infinity
+    : (Number.isFinite(rawBudget) && rawBudget > 0 ? Math.min(Math.trunc(rawBudget), 1000000) : MAX_EDGE_CONTEXT_BYTES);
   const seed = note?.seed && typeof note.seed === 'object' ? note.seed : null;
   const payload = note?.edge?.payload && typeof note.edge.payload === 'object' ? note.edge.payload : null;
   // Contract §3: the creation-time seed wins; otherwise the edge payload is the
@@ -732,9 +736,12 @@ export function apply(ctx, rawConfig = {}) {
 
   /** Bounded `[article-context]` block for one note turn (null when no article). */
   async function noteArticleContext(docId, noteId) {
-    // PT-16: the Model settings tab owns the per-turn article budget; 0 = off.
-    const articleBudget = modelSettings.noteContextBudgets().article;
-    if (!(articleBudget > 0)) return null;
+    // PT-16/PT-17: the Model settings tab owns the per-turn article budget;
+    // 0 means unlimited (the whole node slice is injected), a positive value caps it.
+    const rawArticleBudget = Number(modelSettings.noteContextBudgets().article);
+    const articleBudget = rawArticleBudget === 0
+      ? Infinity
+      : (rawArticleBudget > 0 ? rawArticleBudget : ARTICLE_CONTEXT_BUDGET_BYTES);
     const article = await resolveDocumentArticle(docId);
     if (!article) return null;
     const seed = await noteArticleSeed(docId, noteId);
@@ -844,11 +851,13 @@ export function apply(ctx, rawConfig = {}) {
     return { text: out + marker, truncated: true, bytes: Buffer.byteLength(out + marker, 'utf8') };
   }
 
-  /** Bounded `[attachments-context]` block for one note turn (null when none). */
+  /** `[attachments-context]` block for one note turn (null when none). */
   async function noteAttachmentsContext(docId, rootId, rootDir) {
-    // PT-16: the Model settings tab owns the per-turn attachment budget; 0 = off.
-    const attachmentsBudget = modelSettings.noteContextBudgets().attachments;
-    if (!(attachmentsBudget > 0)) return null;
+    // PT-16/PT-17: 0 means unlimited (all attachments listed), positive caps it.
+    const rawAttachmentsBudget = Number(modelSettings.noteContextBudgets().attachments);
+    const attachmentsBudget = rawAttachmentsBudget === 0
+      ? Infinity
+      : (rawAttachmentsBudget > 0 ? rawAttachmentsBudget : ATTACHMENTS_CONTEXT_BUDGET_BYTES);
     const list = await listNoteAttachments(docId, rootId, rootDir);
     if (!list.length) return null;
     const lines = [
@@ -1798,7 +1807,7 @@ export function apply(ctx, rawConfig = {}) {
       route.usage = job.usageMeter;
       addLog(job, `translation model: ${route.provider}/${route.model}` + (route.reasoningEffort ? ` reasoning=${route.reasoningEffort}` : ''));
       const tunables = modelSettings.translationOptions();
-      addLog(job, `translation batching: ${tunables.batchBlocks} blocks / ${tunables.batchChars} chars, concurrency ${tunables.concurrency}`);
+      addLog(job, `translation batching: ${tunables.batchBlocks === 0 ? 'unlimited' : tunables.batchBlocks} blocks / ${tunables.batchChars === 0 ? 'unlimited' : tunables.batchChars} chars, concurrency ${tunables.concurrency}`);
       // Vision capability is probed once: the display-equation rebuild and the
       // visual quality gate both depend on image input.  Unavailable => explicit
       // degradation (deterministic fallback / deterministic-only QA), never a
@@ -3888,6 +3897,8 @@ export function apply(ctx, rawConfig = {}) {
             configFile: relativeWorkspacePath(path.join(stateRoot, 'model-config.json')),
             translation: { ...health.translation },
             notes: { ...health.notes },
+            reasoningEfforts: Array.isArray(health.reasoningEfforts) ? [...health.reasoningEfforts] : ['', 'low', 'high', 'max'],
+            presets: health.presets ? JSON.parse(JSON.stringify(health.presets)) : undefined,
             catalog: catalogCounts,
             apiKeys: {
               supported: Boolean(ctx.get('credentials')),
@@ -3957,7 +3968,7 @@ export function apply(ctx, rawConfig = {}) {
         })(),
         // Reload probe for the universal-acceptance batch: HMR recomposition
         // must expose the current linked-package code generation.
-        codegen: 'v1.21.0-model-settings-platform',
+        codegen: 'v1.22.0-unlimited-budgets-auto-align',
         vision,
         tokenProtected: true,
       });
@@ -5271,7 +5282,11 @@ export function apply(ctx, rawConfig = {}) {
         const article = await resolveDocumentArticle(articleDocId);
         const seed = await noteArticleSeed(articleDocId, articleNoteId);
         const segment = segmentForSeed(article.index, seed);
-        const context = buildArticleContext(article.index, segment, { budget: Math.max(1, modelSettings.noteContextBudgets().article) });
+        const rawSegmentBudget = Number(modelSettings.noteContextBudgets().article);
+        const segmentBudget = rawSegmentBudget === 0
+          ? Infinity
+          : (rawSegmentBudget > 0 ? rawSegmentBudget : ARTICLE_CONTEXT_BUDGET_BYTES);
+        const context = buildArticleContext(article.index, segment, { budget: segmentBudget });
         return sendJson(res, 200, { ok: true, segment: { ...segment, context: context?.text ?? '' } });
       } catch (error) {
         return sendLibraryError(res, error);

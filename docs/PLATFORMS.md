@@ -12,11 +12,13 @@ supported/unsupported label.
 | Platform | Status | What is verified | Notes |
 |---|---|---|---|
 | Windows | **Verified** | Full pipeline on the maintainer's machine: DSH host, `python/env_probe.py` detection, PyMuPDF extraction, headless-Chrome PDF print, and the full mocked suite. | The reference platform. |
-| macOS | **CI-tested (mocked layer)** | Platform code paths are unit-tested; the mocked suite, static checks and the platform test run on the `macos-latest` GitHub Actions runner. | A real DSH GUI + PyMuPDF + headless-Chrome run has **not** been verified yet. |
-| Linux | **CI-tested (mocked layer)** | Same as macOS, run on the `ubuntu-latest` GitHub Actions runner. | A real DSH GUI + PyMuPDF + headless-Chrome run has **not** been verified yet. |
+| macOS | **Pending real verification** | Platform code paths are unit-tested; the mocked suite, static checks and the platform test run on the `macos-latest` GitHub Actions runner. | A real DSH GUI + PyMuPDF + headless-Chrome run awaits **user verification**. |
+| Linux | **Unverified, not maintained** | Not tested in this release and currently not a maintenance target. The platform detection code and the mocked `ubuntu-latest` CI branch are retained. | The CI job proves branches only, not a real run. No Linux support is claimed. |
 
 The CI matrix proves platform branches and mocked behaviour only — it does not start DSH and does
-not run PyMuPDF or Chrome. It is not end-to-end evidence.
+not run PyMuPDF or Chrome. It is not end-to-end evidence, and no platform is promoted by CI alone.
+The Linux detection candidates below are kept so the existing code paths keep working; they are not
+a support statement for this release.
 
 ## Runtime requirements
 
@@ -98,12 +100,14 @@ Three layers, from strongest to weakest:
    detection, PyMuPDF extraction, headless-Chrome PDF).
 2. **CI runners (macOS/Linux) — mocked layer** — unit tests, static checks and the mocked suite run
    on `macos-latest` / `ubuntu-latest`. This proves the platform code paths, not a real run.
-3. **Real macOS/Linux runtime — not verified** — a real DSH installation with the plugin, the
-   Environment panel, PyMuPDF parsing and a headless-Chrome PDF has not been exercised. PDF
-   typography (fonts, line breaks, Chrome version differences) on those platforms is unverified.
+3. **Real macOS runtime — pending user verification** — a real DSH installation with the plugin, the
+   Environment panel, PyMuPDF parsing and a headless-Chrome PDF has not been exercised yet; PDF
+   typography (fonts, line breaks, Chrome version differences) is unverified. **Linux real runtime —
+   unverified and not a maintained target** — its detection code is retained, but this release does
+   not maintain Linux and makes no Linux support claim.
 
-If you can test on macOS or Linux, a report with the following is enough to promote the platform
-to a stronger evidence layer:
+If you can test on macOS, a report with the following is enough to promote the platform to a
+stronger evidence layer:
 
 1. Output of `node tools/test_platform.mjs` and `PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs`.
 2. DSH version + plugin version, and the `platform` / `arch` fields from `GET /paper-translator/api/health`.
@@ -113,6 +117,9 @@ to a stronger evidence layer:
    (or the failure log) attached.
 
 ## Troubleshooting
+
+The Linux commands below are troubleshooting hints for the retained detection code only; Linux is
+unverified and not a maintained target in this release.
 
 - **No Python found** — install Python 3.10+ (on macOS with Homebrew:
   `brew install python@3.12`; or install the Xcode Command Line Tools; on Debian/Ubuntu:
@@ -138,9 +145,11 @@ to a stronger evidence layer:
 | 平台 | 状态 | 已验证内容 |
 |---|---|---|
 | Windows | **已验证** | 维护者机器上的完整链路：DSH host、`env_probe.py` 探测、PyMuPDF 提取、无头 Chrome 输出 PDF，以及完整 mocked 测试套件。 |
-| macOS | **CI 测试（mocked 层）** | 平台分支有单元测试，mocked 套件、静态检查与平台测试在 GitHub Actions 的 `macos-latest` 上运行；真实 DSH + PyMuPDF + 无头 Chrome **尚未验证**。 |
-| Linux | **CI 测试（mocked 层）** | 与 macOS 相同，在 `ubuntu-latest` 上运行；真实 DSH + PyMuPDF + 无头 Chrome **尚未验证**。 |
+| macOS | **等待用户真实验证** | 平台分支有单元测试，mocked 套件、静态检查与平台测试在 GitHub Actions 的 `macos-latest` 上运行；真实 DSH + PyMuPDF + 无头 Chrome **等待用户验证**。 |
+| Linux | **未验证，暂不列为维护目标** | 本版本未测试，当前不列为维护目标；平台探测代码与 CI 的 `ubuntu-latest` mocked 分支保留，但 CI 只证明分支逻辑，不代表真实运行。不声明 Linux 支持。 |
 
+- 平台状态：Windows 已验证；macOS 等待用户真实验证；Linux 未验证且暂不列为维护目标（探测代码保留，
+  但本文不声明 Linux 支持）。
 - 运行需求：Python 3.8+（推荐 3.10+）、PyMuPDF≥1.24（可在「环境」页一键安装缺失项）、Chromium 内核
   浏览器（可选；缺失时只输出 HTML/Markdown，不阻断其他功能）。
 - 插件自建虚拟环境默认在 `<workspace>/.dsh-paper-translator/python-env`：Windows 内解释器为

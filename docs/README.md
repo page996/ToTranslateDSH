@@ -11,7 +11,7 @@ root holds the landing pages; this index points at the document that answers eac
 | [`../README.zh-CN.md`](../README.zh-CN.md) | The same landing page in Simplified Chinese. |
 | [`DETAIL.md`](DETAIL.md) | Full reference: capability detail, architecture, HTTP API surface, configuration, data directory layout, contracts and boundaries, reference markers, platforms, known limitations, development/tests/CI. |
 | [`DETAIL.zh.md`](DETAIL.zh.md) | 完整中文参考（与 `DETAIL.md` 结构一致）。 |
-| [`PLATFORMS.md`](PLATFORMS.md) | Platform support matrix and evidence layers, runtime requirements, interpreter/browser discovery order, common install locations, how to submit macOS/Linux evidence, troubleshooting. |
+| [`PLATFORMS.md`](PLATFORMS.md) | Platform support matrix and evidence layers (Windows verified, macOS pending user verification, Linux unverified and not maintained), runtime requirements, interpreter/browser discovery order, common install locations, how to submit macOS evidence, troubleshooting. |
 | [`ENVIRONMENT.md`](ENVIRONMENT.md) | Environment self-check: dependency list, install target, virtual-environment layout, mirrors, overrides, fonts and security notes. |
 
 Quick pointers:
@@ -41,7 +41,7 @@ Quick pointers:
 | [`../README.md`](../README.md) | 同一入口页的英文版。 |
 | [`DETAIL.zh.md`](DETAIL.zh.md) | 完整中文参考：功能细节、架构、HTTP API、配置、数据目录、契约边界、引用标记、平台、已知限制、开发与 CI。 |
 | [`DETAIL.md`](DETAIL.md) | 同一参考的英文版。 |
-| [`PLATFORMS.md`](PLATFORMS.md) | 平台支持矩阵与证据层级、运行需求、解释器/浏览器探测顺序、常见安装位置、如何提供 macOS/Linux 证据、排查。 |
+| [`PLATFORMS.md`](PLATFORMS.md) | 平台支持矩阵与证据层级（Windows 已验证、macOS 等待用户验证、Linux 未验证且暂不维护）、运行需求、解释器/浏览器探测顺序、常见安装位置、如何提供 macOS 证据、排查。 |
 | [`ENVIRONMENT.md`](ENVIRONMENT.md) | 环境自检：依赖清单、安装目标、虚拟环境结构、镜像源、覆盖项、字体与安全说明。 |
 
 快速定位：

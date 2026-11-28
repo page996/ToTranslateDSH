@@ -12,11 +12,14 @@
  *
  *  - mount(root, model, options) forwards a ReaderModelV2 to PTDocReader.mount and
  *    passes lang/i18n/mode/zoom/split plus the historical split storage key
- *    `pt.compareSplit`.
+ *    `pt.compareSplit`, and the PT-17 §4 auto-align preference
+ *    (`options.autoAlign`, else localStorage `pt.readerAutoAlign`).
  *  - setMode / setZoom / setSplit / getSplit / renderSegmentCount / scrollTop keep
  *    their old signatures. `scrollTop()` still returns a single number (the
  *    translation pane scrollTop, the closest equivalent of the old single
  *    scroller); the new `scrollTops()` returns `{ source, target }`.
+ *  - PT-17 §4.1: setAutoAlign(enabled) / getAutoAlign() forward the renderer's
+ *    hover auto-alignment switch (double-click alignment needs no switch).
  *  - The renderer dispatches `pt-reader-select|selection|contextmenu`; this
  *    adapter re-dispatches the historical `pt-compare-select|selection|contextmenu`
  *    CustomEvents with the detail fields workbench.js already consumes
@@ -33,20 +36,24 @@
   if (window.PTCompare && window.PTCompare.__pt06Adapter) return;
 
   var SPLIT_STORAGE_KEY = 'pt.compareSplit';
+  /* PT-17 §4.2: shared with reader.html (`pt.readerAutoAlign`). */
+  var AUTO_ALIGN_STORAGE_KEY = 'pt.readerAutoAlign';
   var SPLIT_DEFAULT = 0.5;
   var SPLIT_MIN = 0.2;
   var SPLIT_MAX = 0.8;
+  var AUTO_ALIGN_DEFAULT = false;
 
   var LANG = 'zh-CN';
   var I18N = null;
 
-  // { root, model, options, view, mode, zoomSrc, zoomTarget, split }
+  // { root, model, options, view, mode, zoomSrc, zoomTarget, split, autoAlign }
   var activeView = null;
 
   var lastMode = 'compare';
   var lastZoomSrc = 100;
   var lastZoomTarget = 100;
   var lastSplit = SPLIT_DEFAULT;
+  var lastAutoAlign = AUTO_ALIGN_DEFAULT;
 
   /* -------------------------------------------------------------- helpers */
 
@@ -147,6 +154,20 @@
 
   function clampSplit(value) {
     return Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, value));
+  }
+
+  /** PT-17 §4.2: persisted hover auto-alignment preference (default off). */
+  function readAutoAlign() {
+    try {
+      var raw = window.localStorage.getItem(AUTO_ALIGN_STORAGE_KEY);
+      return raw === '1' || raw === 'true';
+    } catch (_) { return AUTO_ALIGN_DEFAULT; }
+  }
+
+  function persistAutoAlign(value) {
+    try {
+      window.localStorage.setItem(AUTO_ALIGN_STORAGE_KEY, value ? '1' : '0');
+    } catch (_) { /* ignore */ }
   }
 
   function finiteOr(value, fallback) {
@@ -286,6 +307,9 @@
       lastZoomSrc = finiteOr(opts.zoomSrc, lastZoomSrc);
       lastZoomTarget = finiteOr(opts.zoomTarget, lastZoomTarget);
       lastSplit = readSplitRatio();
+      lastAutoAlign = opts.autoAlign === undefined || opts.autoAlign === null
+        ? readAutoAlign()
+        : Boolean(opts.autoAlign);
 
       var mountOptions = {
         lang: LANG,
@@ -295,6 +319,7 @@
         split: lastSplit,
         storageKey: SPLIT_STORAGE_KEY,
         i18n: I18N || opts.i18n || null,
+        autoAlign: lastAutoAlign,
         className: opts.className || 'pt-compare-root',
       };
 
@@ -309,6 +334,7 @@
         zoomSrc: lastZoomSrc,
         zoomTarget: lastZoomTarget,
         split: lastSplit,
+        autoAlign: lastAutoAlign,
       };
       return activeView;
     },
@@ -337,6 +363,26 @@
     },
 
     setLanguage: function (lang) { setLanguage(lang); },
+
+    /**
+     * PT-17 §4.1: hover auto-alignment toggle. Forwards to the shared renderer
+     * (module API first, mounted-view method as the lighter-build fallback),
+     * mirrors the preference in localStorage and returns the effective state.
+     */
+    setAutoAlign: function (enabled) {
+      lastAutoAlign = Boolean(enabled);
+      if (activeView) activeView.autoAlign = lastAutoAlign;
+      persistAutoAlign(lastAutoAlign);
+      readerCall('setAutoAlign', [lastAutoAlign]);
+      return lastAutoAlign;
+    },
+
+    getAutoAlign: function () {
+      var value = readerCall('getAutoAlign');
+      if (value === true || value === false) return value;
+      if (value !== undefined && value !== null) return Boolean(value);
+      return lastAutoAlign;
+    },
 
     setSplit: function (ratio) {
       var value = Number(ratio);

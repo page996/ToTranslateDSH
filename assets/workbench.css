@@ -397,6 +397,10 @@ html, body {
 .wb-actions label.zoom { display: inline-flex; align-items: center; gap: 4px; color: var(--wb-muted); font-size: 11px; white-space: nowrap; }
 .wb-actions label.zoom input[type="range"] { width: 64px; accent-color: var(--wb-accent); }
 .wb-actions label.zoom span { min-width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
+/* PT-17 §4.2: auto-align toggle sits next to the compare switch. Same button
+   metrics; it never shrinks or wraps, and stays visible when the bar is tight
+   (unlike the zoom sliders, which collapse on narrow windows). */
+.wb-actions #wb-auto-align { flex: none; }
 .wb-sep { width: 1px; height: 20px; background: var(--wb-border); margin: 0 2px; }
 
 /* ------------------------------------------------------------- notices */

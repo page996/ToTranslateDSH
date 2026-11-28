@@ -9,6 +9,9 @@ described in [`PLATFORMS.md`](PLATFORMS.md).
 插件不再内置任何与本机相关的路径。`pythonPath`、`chromePath`、`workspaceDir` 默认都是空字符串，由
 插件在运行时自动探测；只有需要覆盖探测结果时才填写具体值。
 
+平台支持现状：Windows 已验证；macOS 等待用户用真实 DSH 验证；Linux 未验证且暂不列为维护目标（环境
+探测代码保留，但本版本不声明 Linux 支持）。详见 [`PLATFORMS.md`](PLATFORMS.md)。
+
 ### 检查时机与依赖清单
 
 每次开始翻译之前，插件都会先检查下面这些依赖：
@@ -101,10 +104,15 @@ Python”），或指定一个自定义目录作为安装目标。安装时只�
 ### 模型设置与 API Key
 
 侧边栏的 **模型 / Models** 标签页（与「环境」相邻）负责另一类运行时配置：翻译模型与随笔助手模型、
-推理强度、批处理/并发、随笔上下文预算，以及各服务商的 API Key。它与环境自检的分工是：
+推理档位、批处理/并发、随笔上下文预算，以及各服务商的 API Key。它与环境自检的分工是：
 
 - **环境** 决定“本机能不能跑”（Python、PyMuPDF、Chromium）；
 - **模型** 决定“调用哪个模型、用多少预算”，不修改本机依赖。
+
+模型页的预算默认都是“不限制”（`0`，不是“关闭”）：翻译批处理字符数/块数、四项随笔上下文预算与回合
+超时；每项都提供“不限制”复选框与“充分大预设”按钮（批处理 `60000`/`100`/`8`、上下文
+`200000`/`200000`/`200000`/`100000` 字节、回合超时 `120` 分钟），并发数默认 `8`（`1–32`）。推理
+档位固定为 默认/Low/High/Max，不再提供 `off`；本版本未实现多智能体协作。
 
 设置保存在 `<workspace>/.dsh-paper-translator/model-config.json`，API Key 写入 DSH 凭据服务（不写
 日志、不回显）。完整字段、校验规则与 HTTP 接口见
@@ -148,6 +156,10 @@ Python”），或指定一个自定义目录作为安装目标。安装时只�
 The plugin no longer ships any machine-specific paths. `pythonPath`, `chromePath` and
 `workspaceDir` default to empty strings and are auto-detected at runtime; set a value only to
 override the detection result.
+
+Platform status: Windows is verified; macOS awaits real-DSH user verification; Linux is unverified
+and currently not a maintained target (the environment discovery code is retained, but this release
+makes no Linux support claim). See [`PLATFORMS.md`](PLATFORMS.md).
 
 ### When the check runs and what it covers
 
@@ -244,11 +256,18 @@ instead of failing.
 ### Model settings and API keys
 
 The sidebar **Models / 模型** tab (next to Environment) configures a different runtime surface: the
-translation and note-assistant models, reasoning effort, batching/concurrency, note context budgets
+translation and note-assistant models, reasoning tier, batching/concurrency, note context budgets
 and provider API keys. The split is:
 
 - **Environment** decides whether this machine can run (Python, PyMuPDF, Chromium);
 - **Models** decides which model is called with which budget; it does not change local dependencies.
+
+The Models tab's budgets default to **unlimited** (`0`, not “off”): translation batch chars/blocks,
+the four note context budgets and the note turn timeout. Every budget has an “Unlimited” checkbox and
+a “Generous preset” button (batch `60000`/`100`/`8`; context `200000`/`200000`/`200000`/`100000`
+bytes; turn timeout `120` minutes), and concurrency defaults to `8` (`1–32`). Reasoning tiers are
+fixed to Default/Low/High/Max (no more `off`); multi-agent collaboration is not implemented in this
+release.
 
 Settings live in `<workspace>/.dsh-paper-translator/model-config.json`; API keys are written to the
 DSH credential store and are never logged or echoed. Full fields, validation rules and HTTP routes:

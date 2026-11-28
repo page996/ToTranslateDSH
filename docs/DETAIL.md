@@ -65,8 +65,9 @@ contract.
 
 ## Translation with integrity audit
 
-Blocks are translated against the verified glossary in batches (defaults: about 6000 characters /
-8 blocks, concurrency 5; all three values are configurable in the Models tab). A failed or incomplete
+Blocks are translated against the verified glossary in batches. By default there is no batch budget
+(`batchChars: 0` / `batchBlocks: 0` = unlimited) with `8` concurrent requests; a conservative cap can
+be set in the Models tab. A failed or incomplete
 batch is retried by splitting it down to single blocks with a larger output budget and a bounded
 request budget (`max(2, 2×blocks)`); only blocks that still fail keep their source text, each with an
 honest warning.
@@ -148,18 +149,29 @@ and never returns HTML.
 
 The shared renderer (`assets/doc-reader.js` + `doc-reader.css`, `window.PTDocReader`) renders the model
 as **two continuous paper columns** (source left, translation right) in the workbench window and in
-`reader.html`: each column is an independent `overflow:auto` scroller, there is **no scroll syncing,
-no auto-alignment and no auto-scroll**, and hovering a sentence span marks the same pair on both sides
-(possibly off-screen) instead of scrolling. Document structure is restored from the per-block style —
+`reader.html`: each column is an independent `overflow:auto` scroller and there is **no continuous
+scroll syncing** — the columns move together only through the explicit, one-shot Auto-align feature
+described below. Hovering a sentence span marks the same pair on both sides (possibly off-screen);
+with Auto-align off it never scrolls. Document structure is restored from the per-block style —
 heading hierarchy, font sizes, first-line/left indents, line height, paragraph spacing, list markers,
 figures/tables/equations/code/footnotes/references in document order — with the same list marker on
 both sides and the original figure/table crops. Reading typography uses one canonical serif stack
 (Latin faces first, then the installed Regular `"Noto Serif SC"` CJK face and its fallbacks), and CJK
 blocks get a 1.42×font-size line-height floor while non-CJK blocks keep the extracted line height.
-Clicking a span marks the pair active on both sides without scrolling; single-column mode, a draggable
-splitter (20–80%, double-click resets to 50%), independent zoom (60–240% in the workbench, 80–160% in
-`reader.html`) and explicit “untranslated” markers are provided. Long documents render lazily in
-24-block segments per column; formulas hydrate near the viewport and a KaTeX failure or a prose
+Clicking a span marks the pair active on both sides without scrolling; **double-clicking** a sentence
+always scrolls the opposite column once so both sides of the pair share one first-line viewport Y,
+and while **Auto-align** is on a hover pair change does the same. The toggle sits next to the zoom
+controls in `reader.html` and next to the comparison toggle in the workbench toolbar, persists in
+`localStorage['pt.readerAutoAlign']` (default off, shared by both pages) and never changes left-click
+selection or the right-click menu. Alignment renders the still-lazy opposite segment when needed
+(never a full render), is a silent no-op for unpaired sentences and is one-shot: it is not re-applied
+on zoom/split/resize. Sentence hover/selection and quote highlights paint a 0.95em background band
+centred on the text (cloned per wrapped line, no vertical padding, no box-shadow), so they stay inside
+their own line and never tint the letters of the adjacent lines; body line-height is unchanged.
+Single-column mode, a draggable splitter (20–80%, double-click resets to 50%), independent zoom
+(60–240% in the workbench, 80–160% in `reader.html`) and explicit “untranslated” markers are provided.
+Long documents render lazily in 24-block segments per column; formulas hydrate near the viewport and a
+KaTeX failure or a prose
 `\mathrm{...}` renders a `[公式]` badge instead of raw LaTeX. Both surfaces accept only
 `version === 2` data: a v1 payload shows a readable “outdated reader data” state, and the workbench
 falls back to the `reader.html` iframe for 404/409/v1/mount failures. Both open only for a completed,
@@ -197,20 +209,23 @@ titles are lazily migrated when the notes list/detail is read.
 Sentence selections from the reader become a selection chip and five right-click actions (write note /
 quick mark / ask AI / add to current note / start note with selection); edge payloads and seeds are
 persisted at creation, and quick-mark does not send a message. The creation-time selection/seed is
-injected honestly on **every turn** as an explicit `[edge-context]` block (total UTF-8 ≤4000 bytes,
-code-point-safe clipping).
+injected honestly on **every turn** as an explicit `[edge-context]` block (UTF-8 byte budget
+configurable, default `0` = the whole payload; a positive budget clips it code-point-safely with a
+`…[truncated N bytes]` marker).
 
-**Original-article access.** Every note turn also injects a bounded `[article-context]` block built
-from the newest completed translation's ReaderModelV2 (UTF-8 bytes budget configurable, default 2200;
-document title, page/block counts, this node's source block/page/match, a clipped source excerpt plus
-its translation excerpt, and a tool hint); an untranslated document simply gets no block. The same
+**Original-article access.** Every note turn also injects an `[article-context]` block built
+from the newest completed translation's ReaderModelV2 (UTF-8 byte budget configurable, default `0` =
+the whole block; a positive budget clips the excerpts; document title, page/block counts, this node's
+source block/page/match, a source excerpt plus its translation excerpt, and a tool hint); an
+untranslated document simply gets no block. The same
 article is reachable on demand through four scope-local agent tools — `article_segment`,
 `article_read`, `article_search` and `article_outline` — and every one answers
 `{ok:false, reason:'article-not-ready'}` instead of throwing when the article is not ready.
 
 **Multi-file input.** The note composer accepts up to 20 files per note root, uploaded to the root
-session's `attachments/` directory through the note attachments routes; the next turn injects a
-bounded `[attachments-context]` block (default ≤1200 bytes). The user message text is never rewritten.
+session's `attachments/` directory through the note attachments routes; the next turn injects an
+`[attachments-context]` block (UTF-8 byte budget configurable, default `0` = all attachment context;
+a positive budget clips it). The user message text is never rewritten.
 
 **Reference chips.** Assistant text is tokenized into safe DOM: plain http(s)/markdown links open in a
 new tab, `[ev:<id>]` opens the evidence entry, `[[block:<blockId>]]` jumps the reader to that block,
@@ -249,8 +264,9 @@ the whole patch with HTTP 503 `graph/audit-unavailable` (zero change), a save fa
 best-effort `audit/rollback` entry and rethrows, and `auditId` is returned only after the commit. The
 journal rotates at 2 MiB and keeps the newest 3 segments. Snapshots are reused by content signature
 and unreferenced snapshots are GC'd before every graph write (newest 8 per node, ≤600 entries
-overall). Note sessions receive a `[graph-context]` parent chain (≤4 levels, strict ≤5000 UTF-8 bytes
-including header/separators, configurable) and can only submit schema-validated **GraphPatch**
+overall). Note sessions receive a `[graph-context]` parent chain (≤4 levels; the UTF-8 byte cap,
+including header/separators, is configurable and defaults to `0` = unlimited) and can only submit
+schema-validated **GraphPatch**
 operations through the agent-scoped `graph_patch`/`graph_query` tools; an agent may modify only its own
 subtree (403 `graph/forbidden`). The graph view (`assets/graph-view.js`,
 `assets/graph-console.js`, `assets/graph-window.html`) is a client of the same routes, not a second
@@ -287,17 +303,30 @@ The plugin's sidebar **Models / 模型** tab (order: library / translate / jobs 
 env) is the GUI for the plugin's own model configuration. The same values are also readable and
 writable through the HTTP API; the file on disk is `<workspace>/.dsh-paper-translator/model-config.json`.
 
-**Translation model** — provider (including “follow the DSH default”), model (per provider),
-reasoning effort (model-declared efforts plus “default”), batch characters (`1000–20000`, default
-`6000`), batch blocks (`1–20`, default `8`), concurrency (`1–10`, default `5`), and collapsible
-per-stage reasoning overrides for `glossary`, `translate`, `equation` and `qa` (`off|low|high|max` or
-empty = follow the baseline stage budget).
+**Translation model** — provider (including “follow the DSH default”), model (per provider), reasoning
+tier (`Default/Low/High/Max`, stored as `''/low/high/max`; `''` follows the DSH default), batch
+characters (`0–1000000`, default `0` = unlimited), batch blocks (`0–1000`, default `0` = unlimited),
+concurrency (`1–32`, default `8`; a parallelism setting, not a budget), and collapsible per-stage
+reasoning overrides for `glossary`, `translate`, `equation` and `qa` (the same four tiers; empty =
+follow the baseline).
 
-**Note-assistant model** — provider/model/reasoning effort (empty = follow the DSH default model
-selection), four context budgets in UTF-8 bytes (`graph` default `5000`, `edge` default `4000`,
-`article` default `2200`, `attachments` default `1200`; range `0–100000`, `0` = that block is not
-injected), and the turn timeout (`1–60` minutes, default `10`). Selecting a note model also updates the
-DSH default model selection (platform behaviour, shown as a hint in the panel).
+**Note-assistant model** — provider/model/reasoning tier (empty = follow the DSH default model
+selection), four context budgets in UTF-8 bytes (`graph`/`edge`/`article`/`attachments`, all default
+`0` = inject the whole block; a positive value `1–1000000` caps that block), and the turn timeout
+(`0–1440` minutes, default `0` = no timeout, only a manual stop ends the turn). Selecting a note model
+also updates the DSH default model selection (platform behaviour, shown as a hint in the panel).
+
+**Zero means unlimited.** Every budget accepts `0` and treats it as “no cap” (not “off”); a positive
+value is an explicit upper bound. The panel shows one **Unlimited** checkbox per budget (checked =
+`0`) and a **Generous preset** button that fills bounded values in one click: batch chars `60000` /
+blocks `100` / concurrency `8`; context `200000` / `200000` / `200000` / `100000` bytes; turn timeout
+`120` minutes. `concurrency` is the only tunable without an unlimited mode. Reasoning tiers are fixed
+to `Default/Low/High/Max` — `off` is no longer offered (a legacy file storing `off` or `default` is
+normalized to the empty Default tier, with a warning for `off`) — and **multi-agent collaboration is
+not implemented**: the panel exposes no agent-team controls and the translation/note pipelines run on
+the configured single route. `GET /api/models` publishes the same bounds as `limits` plus
+`reasoningEfforts` and `presets`; health/report JSON always prints `0` for an unlimited budget and
+never `Infinity`/`NaN`.
 
 **API keys** — provider dropdown with a status badge (configured / not configured / source / not
 writable / no key needed), a `password` input, save and clear actions. Keys are written with the Host
@@ -307,17 +336,21 @@ be configured in the DSH Models settings instead.
 
 **Storage and effect.** Settings are normalized and validated server-side, written atomically, and
 take effect without a plugin reload: batching/concurrency apply to the next translation, context
-budgets and turn timeout apply to the next note turn. Empty provider/model/effort values keep the old
-behaviour (“follow the DSH default”), so an upgraded plugin behaves exactly as before until a value is
-chosen. Invalid values are rejected with a `400` and a readable `errors[]` list, and are never written.
+budgets and turn timeout apply to the next note turn. Missing fields get the documented defaults
+(`0`/`0`/`8`, context all `0`, timeout `0`); out-of-range values are rejected field by field and fall
+back to the default. A file that still holds exactly the old default budgets (6000/8/5,
+5000/4000/2200/1200 and 10 minutes) with no explicit model route is upgraded to the new unlimited
+defaults when it loads; any tuned value is preserved, and a `0` stored by the previous release as
+“do not inject” now means “inject without a cap”. Empty provider/model/effort values keep following
+the DSH default route.
 
-**Validation.** A non-empty provider must exist in the live model catalog, its model must belong to
-that provider, and its reasoning effort must be declared by that model; a `model` without a
-`provider` (or an effort without a model) is rejected. When the catalog is unavailable, saving a
-setting that keeps a non-empty provider/model is rejected until the catalog recovers (a few seconds
-later); a plain numeric-only change is accepted when no model route is stored. Hand-editing the file
-with unknown ids still loads (pure normalization does not query the catalog), but the next save
-validates them.
+**Validation.** A non-empty provider must exist in the live model catalog and its model must belong to
+that provider; a `reasoningEffort` from the fixed four tiers is accepted regardless of what the model
+advertises (the catalog's own efforts are shown only as a hint), and a `model` without a `provider`
+(or an effort without a model) is rejected. When the catalog is unavailable, saving a setting that
+keeps a non-empty provider/model is rejected until the catalog recovers (a few seconds later); a plain
+numeric-only change is accepted when no model route is stored. Hand-editing the file with unknown ids
+still loads (pure normalization does not query the catalog), but the next save validates them.
 
 **Limits of this release.** There is no connectivity test (`POST /models/test` is not implemented): a
 configured route is exercised by the first real translation or note turn, and an unusable route
@@ -370,8 +403,8 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
           native crops → assets/locked + assets/manifest.json; renderer inserts originals by index
           finished jobs → translated.pdf/html/md copied into <doc>/output/ (complete outputs only)
           note nodes → real DSH sessions (session/event → NDJSON; transcript from session logs)
-          note context → bounded [article-context] + 4 scope-local article_* tools
-          note attachments → <doc>/notes/<rootId>/attachments/ + bounded [attachments-context]
+          note context → [article-context] + 4 scope-local article_* tools
+          note attachments → <doc>/notes/<rootId>/attachments/ + [attachments-context]
           post-turn naming → one-line node title (titleSource summary) + empty parent-edge label
           notes graph UI → assets/graph-console.js in the notes tab; assets/graph-window.html popup
           skill injection → runtime skill store; base every turn / workflow in code mode (full text)
@@ -431,16 +464,16 @@ described in [Reference and context markers](#reference-and-context-markers).
 
 | Area | Endpoints |
 |---|---|
-| health | `GET /api/health` — `version` (plugin version, currently `1.11.0`), `codegen` (host reload probe, currently `v1.21.0-model-settings-platform`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes`, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
-| model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
+| health | `GET /api/health` — `version` (plugin version, currently `1.11.0`), `codegen` (host reload probe, currently `v1.22.0-unlimited-budgets-auto-align`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
+| model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
 | skills (runtime store) | `GET/POST /api/skills`; `GET/PATCH/DELETE /api/skills/<id>`; `POST /api/skills/preview` (`{mode, skill?, skills?}`, same context builder as real injection; full text, `budget.maxChars:0` = unlimited); `POST /api/skills/restore` |
 | inputs | `GET /api/pdfs`; `POST /api/upload?name=` |
 | jobs | `GET/POST /api/jobs`; `GET /api/jobs/<id>`; `POST /api/jobs/<id>/cancel`; `DELETE /api/jobs/<id>` (settled only; queued/running → 409 must cancel first; removes record + job dir, keeps document-workspace outputs). `POST /api/jobs` accepts a workspace-relative `path` **or** a library `docId` (docId wins), plus `targetLang`, `maxTerms` (0 = model decides), `translateReferences`, and per-job `equationRepair`/`qaMode`/`reasoningEffort`/`inlineReasoningEffort` overrides; duplicate document/source → 409 `existingJobId` |
 | reader data | `GET /api/jobs/<id>/reader` (**ReaderModelV2**, `version:2`; lazily builds/persists alignment v2 for legacy jobs; 404 unknown job, 409 no extraction/translations; plain data, no HTML); `GET /api/jobs/<id>/alignment` |
 | comparison (legacy) | `GET /api/jobs/<id>/compare-model` (v3 / `rowLevel:"sentence"`, kept for compatibility); `GET /api/jobs/<id>/alignment-v2` (v2, generator `compare-v2.4`) |
-| document notes (real sessions) | `GET/POST /api/library/documents/<docId>/notes` (`includeDeleted=0\|1`); `GET …/notes/<noteId>` (list + detail; the detail also carries `attachments` and the additive `edgeInjection` metadata; every record carries a derived `archived:boolean`); `POST …/notes/<noteId>/messages` (body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`; NDJSON; concurrent turn → 409 JSON; bad mode/skill → 400; tombstoned note → 409 `note/deleted`; 10-minute timeout emits an `error` frame then cancels); `POST …/notes/<noteId>/stop`; `GET/POST/DELETE …/notes/<noteId>/attachments` (`POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤20 per note root → 409 `note/attachment-limit`); `GET …/notes/<noteId>/session` (`archived:true\|false\|null`); archive/unarchive through the Host-native workspace controller |
-| document article (read-only) | `GET /api/library/documents/<docId>/article` (outline + `apiVersion:1`; untranslated → `article:null` + `reason:'article-not-ready'`); `GET …/article/outline`; `GET …/article/segment?noteId=` (this node's seed-resolved slice + the exact bounded `[article-context]`; `noteId` required → 400). Read-only, never returns whole block bodies |
-| document graph (host-authoritative) | `GET …/graph` (idempotent backfill + summary); `GET …/graph/nodes/<noteId>?includeDeleted=0\|1` (tombstones 404 by default; `context` is the bounded parent chain); `GET …/graph/edges/<edgeId>` (removed/dangling 404 by default; includes `label`); `GET …/graph/audit?limit=&before=&nodeId=`; `POST …/graph/auto-label` (`{edgeId}` → one bounded model call, failure keeps the label empty); `POST …/graph/patches` and `POST …/graph` (schema-validated GraphPatch: `setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`; tombstone semantics, audit-before-save, `auditId`/`auditIds` in the response) |
+| document notes (real sessions) | `GET/POST /api/library/documents/<docId>/notes` (`includeDeleted=0\|1`); `GET …/notes/<noteId>` (list + detail; the detail also carries `attachments` and the additive `edgeInjection` metadata; every record carries a derived `archived:boolean`); `POST …/notes/<noteId>/messages` (body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`; NDJSON; concurrent turn → 409 JSON; bad mode/skill → 400; tombstoned note → 409 `note/deleted`; the configured turn timeout (Models tab, `0` = no timeout) emits an `error` frame then cancels); `POST …/notes/<noteId>/stop`; `GET/POST/DELETE …/notes/<noteId>/attachments` (`POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤20 per note root → 409 `note/attachment-limit`); `GET …/notes/<noteId>/session` (`archived:true\|false\|null`); archive/unarchive through the Host-native workspace controller |
+| document article (read-only) | `GET /api/library/documents/<docId>/article` (outline + `apiVersion:1`; untranslated → `article:null` + `reason:'article-not-ready'`); `GET …/article/outline`; `GET …/article/segment?noteId=` (this node's seed-resolved slice + the exact injected `[article-context]`; `noteId` required → 400). Read-only, never returns whole block bodies |
+| document graph (host-authoritative) | `GET …/graph` (idempotent backfill + summary); `GET …/graph/nodes/<noteId>?includeDeleted=0\|1` (tombstones 404 by default; `context` is the parent chain, byte-capped only when a positive graph budget is set); `GET …/graph/edges/<edgeId>` (removed/dangling 404 by default; includes `label`); `GET …/graph/audit?limit=&before=&nodeId=`; `POST …/graph/auto-label` (`{edgeId}` → one bounded model call, failure keeps the label empty); `POST …/graph/patches` and `POST …/graph` (schema-validated GraphPatch: `setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`; tombstone semantics, audit-before-save, `auditId`/`auditIds` in the response) |
 | document evidence tree (host-authoritative) | `GET/POST …/evidence` (summary / add text·path·base64; content-addressed and idempotent); `GET …/evidence/<evidenceId>` (entry + blob utf8/base64); `GET …/evidence/query?id=&query=&tags=&kind=&noteId=`; `POST …/evidence/links`; `GET …/evidence/export` |
 | legacy job notes | `GET/POST /api/jobs/<id>/notes`; `GET/PATCH/DELETE /api/jobs/<id>/notes/<noteId>`; `POST /api/jobs/<id>/notes/<noteId>/chat` (NDJSON; `reader.html` fallback only) |
 | batches | `GET/POST /api/batches`; `GET /api/batches/<id>`; `POST /api/batches/<id>/cancel`; `POST /api/batches/<id>/resume` |
@@ -470,7 +503,7 @@ The bundle patch inserts one row; edit `config` in a profile patch to tune it:
         equationRepair: vision   # vision = page-crop rebuild + deterministic fallback (default)
                                  # all = alias; auto = deterministic-only saver; text = legacy experiment
         qaMode: full             # quality-gate vision inspection: full | sample | off
-        reasoningEffort: ''      # '' = adapter default; off|low|high|max for plugin LLM calls
+        reasoningEffort: ''      # '' = adapter default; bundle/job-level override: off|low|high|max
         inlineReasoningEffort: low  # inline-math repair stage budget
         translateReferences: false  # translate the reference list too
         provider: ''             # empty = use the default model selection
@@ -519,7 +552,9 @@ between 4 and 64 is kept as a soft cap for compatibility. Every term costs exact
 query.
 
 `reasoningEffort` controls the reasoning budget of plugin LLM calls (glossary, translation, display
-equation repair); `''` keeps the adapter default. `inlineReasoningEffort` (default `low`) is a
+equation repair); `''` keeps the adapter default. This is a bundle/job-level value, separate from the
+Models tab: the tab offers the fixed Default/Low/High/Max tiers, while a direct bundle/job override
+may still pass the catalog's explicit `off`. `inlineReasoningEffort` (default `low`) is a
 stage-specific budget for the many short inline-repair requests; display reconstruction keeps the
 job-level effort. Effective stage budgets are exposed by `GET /api/health` as `stageReasoning`.
 
@@ -654,15 +689,17 @@ job-scoped notes routes is kept only for the `reader.html` fallback UI.
   deletion tombstones the note JSON; note sessions are only archive/unarchived through the
   Host-native `workspaceController` (reversible, never hard-deleted, session logs kept) and those
   operations are audited. Legacy job-scoped notes remain available for the fallback reader.
-- **Original-article access is bounded and scope-local** — a note turn gets a bounded
-  `[article-context]` block built from the newest completed translation's ReaderModelV2, and the
-  article itself only through the four agent-scoped `article_*` tools of its own note; a document
+- **Original-article access is budgeted and scope-local** — a note turn gets an
+  `[article-context]` block (unlimited by default, capped when a positive budget is set) built from
+  the newest completed translation's ReaderModelV2, and the article itself only through the four
+  agent-scoped `article_*` tools of its own note; a document
   without a completed translation yields no block and `{ok:false, reason:'article-not-ready'}` tools
   (never an exception, never fabricated text). The HTTP article routes are read-only and return
   outline/slice metadata plus the exact injected slice, never whole block bodies.
 - **Attachments stay inside the note root** — uploaded files are written to the note root's
   `attachments/` directory (name sanitized and capped, ≤20 files per root, ≤ `maxUploadBytes` each),
-  surfaced by the notes `attachments` routes and injected as a bounded `[attachments-context]` block;
+  surfaced by the notes `attachments` routes and injected as an `[attachments-context]` block
+  (unlimited by default, capped when a positive budget is set);
   the user message text is never rewritten. They are ordinary workspace files readable by the note
   agent's own file tools, not a second storage backend.
 - **Document graph is host-authoritative** — only the Host writes `<doc>/graph/`; note agents submit
@@ -724,21 +761,23 @@ second state store: every marker resolves against Host data and unknown ids rend
 | `[[block:<blockId>]]` | Jump the bilingual reader to that block (`PTCompare.focusBlock`); needs a translated document. |
 | `[[file:<path>]]` | Open the document workspace file preview; paths outside the workspace fall back to a copy-path hint. |
 | `[[note:<noteId>]]` | Switch the workbench to that note. |
-| `[skill-context]`, `[graph-context]`, `[edge-context]`, `[article-context]`, `[attachments-context]`, `[evidence-context]` | Bounded context blocks injected into a note turn; they are reported as NDJSON frames (except `[evidence-context]`, which is part of the injected prefix) and stripped from visible user bubbles. |
+| `[skill-context]`, `[graph-context]`, `[edge-context]`, `[article-context]`, `[attachments-context]`, `[evidence-context]` | Budgeted context blocks injected into a note turn; they are reported as NDJSON frames (except `[evidence-context]`, which is part of the injected prefix) and stripped from visible user bubbles. |
 | `引用:` `句对:` `页:` `文本:` | Lines inside an `[edge-context]` block (seed/edge payload, sentence pair, page and text). |
 | `关系:` `边传递:` `已删除父节点:` | Lines inside a `[graph-context]` parent chain (relation label, 500-character edge delta, tombstoned ancestor). |
 | `[公式]` | Reader badge shown instead of raw LaTeX when KaTeX hydration fails for a formula span. |
-| `…[truncated N bytes]` / `…[truncated]` | Code-point-safe clipping markers used by bounded context blocks. |
+| `…[truncated N bytes]` / `…[truncated]` | Code-point-safe clipping markers used by budgeted context blocks. |
 
 ## Platforms
 
 The plugin runs locally and therefore depends on the machine: Python (with PyMuPDF) performs extraction
 and rendering, and a Chromium-family browser prints the final PDF. The **Environment** tab checks both
-and can install what is missing. Platform evidence is layered: **Windows** is verified end-to-end on the
-maintainer machine; **macOS/Linux** platform code paths are unit-tested and the mocked suite runs on
-GitHub Actions runners (`macos-latest` / `ubuntu-latest`), but a real DSH + PyMuPDF + Chrome run is
-**not verified**. Full matrix, discovery order, common install locations, troubleshooting and how to
-submit evidence: [PLATFORMS.md](PLATFORMS.md).
+and can install what is missing. Platform status: **Windows** is verified end-to-end on the maintainer
+machine; **macOS** platform code paths are unit-tested and the mocked suite runs on the `macos-latest`
+GitHub Actions runner, but a real DSH + PyMuPDF + Chrome run awaits **user verification**; **Linux** is
+unverified and currently **not a maintenance target** — its platform detection code is retained and
+the mocked `ubuntu-latest` CI branch still runs, but CI proves branches only, not a real run. No Linux
+support is claimed. Full matrix, discovery order, common install locations, troubleshooting and how to
+submit macOS evidence: [PLATFORMS.md](PLATFORMS.md).
 
 ## Known limitations
 
@@ -790,7 +829,7 @@ submit evidence: [PLATFORMS.md](PLATFORMS.md).
   500/2000. A `.bak` recovery can revert recent tombstones while the audit journal keeps the record.
   Drag-to-reparent is deliberately not implemented (parent picker instead); real drag/zoom/overlay feel
   and the 500/2000 limits at real scale are user acceptance.
-- **Article access is bounded and best-effort**: the article index is derived from the newest completed
+- **Article access is budgeted and best-effort**: the article index is derived from the newest completed
   translation's ReaderModelV2 (completion/deletion invalidates it), so a paper without a completed job
   has no `[article-context]` and every article tool answers `article-not-ready`. `article_read`'s `page`
   starts at that page's first block and continues forward (not a page filter), and a quote-only seed
@@ -826,13 +865,19 @@ submit evidence: [PLATFORMS.md](PLATFORMS.md).
   `notes/`, `graph/` and `evidence/` are readable/listed but every write/delete/mkdir needs a one-shot
   user approval; pending approvals are process-memory only (a plugin reload drops them).
 - The continuous structured reader is a reading view, not a synchronized block editor: the two columns
-  scroll independently and are never aligned. Structure is restored at block level from the extraction
+  scroll independently and are aligned only on demand (a one-shot double-click, or a hover pair change
+  while Auto-align is on); alignment does not persist across zoom/split/resize. Structure is restored
+  at block level from the extraction
   style — paragraph-level bold/italic runs are not preserved verbatim, tables stay as original crops.
   Approximate 1:N/N:M groups are marked; low-confidence alignment is never presented as 1:1; untranslated
   blocks are badged and never painted as a pair. Long documents render in lazily mounted 24-block
   segments (no window recycling). Printing renders and hydrates everything first, but the **two columns
   are not side-by-side on each printed page**: Chrome fragments the very tall two-column grid by column
   (source pages first, translation pages after) — a known followup.
+- Unlimited budgets (`0`) remove the plugin-side caps, not the provider's: a very large paper or note
+  corpus is then sent in one request and can still hit a model's context/output limit, so a positive
+  batch/context cap remains available in the Models tab. Multi-agent collaboration is not implemented;
+  every stage runs on the configured single route.
 - The reader requires `ReaderModelV2` (`version:2`): a v1 payload gets a readable “outdated reader data”
   state in `reader.html` and the workbench falls back to the `reader.html` iframe for 404/409/v1/mount
   failures. The failed-job → `reader.html` fallback path is covered only by static/HTTP-mock evidence.
@@ -920,7 +965,9 @@ npm run ci              # all of the above
   only — no DSH Host, browser or model call is required. Platform-specific behaviour is covered by
   `tools/test_platform.mjs` (venv paths, interpreter/browser candidates, `resolvePython`/`resolveChrome`
   ordering, headless-Chrome argv, workspace path rules) and the model configuration by
-  `tools/test_model_settings.mjs`; the Models panel is covered by `tools/test_models_ui.mjs`.
+  `tools/test_model_settings.mjs`; the Models panel is covered by `tools/test_models_ui.mjs` and the
+  reader Auto-align/highlight contract by `tools/test_reader_align.mjs` (static source checks plus a
+  DOM-shim behavioural test).
 - CI (`.github/workflows/ci.yml`) runs on every push/PR with two jobs: `verify` on ubuntu-latest with a
   Node 20 / 22 / 24 matrix (workflow-YAML lint, `node --check` over every tracked `.js`/`.mjs`,
   `python -m py_compile`, the mocked suite in strict mode, the repository hygiene gate and the npm

@@ -6,15 +6,15 @@ Paper PDF translation, material library and bilingual reading workbench for Deep
 formula-aware extraction, web-verified terminology, LaTeX-typeset PDF/HTML/Markdown,
 document-scoped notes with a host-authoritative graph and evidence tree.
 
-Configure the translation and note-assistant models, reasoning effort, batching, context budgets
-and provider API keys in the plugin's Models tab; translation and note turns send the paper text
-you provide to the selected model route.
+Configure the translation and note-assistant models, reasoning tier, batching/concurrency, context
+budgets (unlimited by default) and provider API keys in the plugin's Models tab; translation and note
+turns send the paper text you provide to the selected model route.
 
 Paper files, notes and outputs stay in the plugin workspace, and external network access is
 limited to terminology web search and user-requested paper downloads. Windows is verified
-end-to-end while macOS/Linux real DSH runs are not yet verified (platform code paths are
-unit-tested and the mocked suite runs in CI); scanned/image-only PDFs need OCR and are not
-supported.
+end-to-end; macOS awaits real-DSH user verification; Linux is unverified and currently not a
+maintained target (platform code paths are unit-tested and the mocked suite runs in CI, which proves
+branches only); scanned/image-only PDFs need OCR and are not supported.
 
 Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requires DSH >= 0.2.2-rc.5.
 
@@ -35,9 +35,10 @@ and may change in a future release.
 1. Reload DSH, open the plugin page and switch to the sidebar **Environment** tab. The dependency
    check runs automatically; install the missing Python/PyMuPDF items there (a Chromium-family
    browser is optional but required for PDF output).
-2. Optional: open the **Models** tab and choose the translation model, reasoning effort,
-   batching/concurrency, note context budgets and API keys. Empty model fields mean “follow the
-   DSH default”.
+2. Optional: open the **Models** tab and choose the translation model, reasoning tier
+   (Default/Low/High/Max), batches/concurrency, note context budgets and API keys. Budgets default to
+   “unlimited” (stored as `0`) and every budget has a one-click generous preset; empty model fields
+   mean “follow the DSH default”.
 3. Upload a paper PDF in the **Library**, click it to open the in-page viewer, choose the target
    language and start the translation.
 4. Follow the job in **Jobs & queue**; when it completes, read the side-by-side bilingual result in
@@ -63,27 +64,43 @@ and may change in a future release.
 - **Material library and document workspace** — nested folders, PDF/Word upload, a per-document
   workspace with complete outputs, and a guarded file API with one-shot approvals.
   [Details](docs/DETAIL.md#material-library-and-document-workspace)
-- **Continuous bilingual reader** — a host-built ReaderModelV2 rendered as two independently
-  scrolling paper columns that restore headings, fonts, indents, lists, figures and tables.
+- **Continuous bilingual reader** — two independently scrolling paper columns that restore headings,
+  fonts, indents, lists, figures and tables; a left click selects the sentence pair (right-click menu
+  unchanged), double-clicking a sentence — or hovering it while **Auto-align** is on — scrolls the
+  opposite column so both first lines share one height, and the yellow highlight band stays inside the
+  text line instead of covering the neighbouring lines.
   [Details](docs/DETAIL.md#continuous-bilingual-reader)
-- **Document-scoped notes** — every note node is a real DSH session with bounded article access,
+- **Document-scoped notes** — every note node is a real DSH session with on-demand article access,
   multi-file attachments, clickable reference chips and post-turn title refresh.
   [Details](docs/DETAIL.md#document-scoped-notes)
 - **Document graph and evidence tree** — a host-authoritative note graph with tombstones and an
   append-only mutation journal, plus a content-addressed evidence tree shared by all notes.
   [Details](docs/DETAIL.md#document-graph-and-evidence-tree)
-- **Model settings and API keys** — translation and note-assistant models, reasoning effort,
-  batching, context budgets and provider API keys in one **Models** tab.
+- **Model settings and API keys** — translation and note-assistant models, the Default/Low/High/Max
+  reasoning tier, unlimited-by-default budgets with generous presets, batching/concurrency, and
+  provider API keys in one **Models** tab.
   [Details](docs/DETAIL.md#model-settings-and-api-keys)
 
 ## Model configuration
 
-The sidebar **Models** tab configures the translation model (provider, model, reasoning effort,
+The sidebar **Models** tab configures the translation model (provider, model, reasoning tier,
 per-stage overrides, batch chars/blocks and concurrency) and the note-assistant model (provider,
-model, reasoning, four context budgets and turn timeout), plus provider **API keys**.
+model, reasoning tier, four context budgets and turn timeout), plus provider **API keys**.
 
+- Reasoning tier choices are **Default / Low / High / Max** (stored as `''/low/high/max`); the legacy
+  `off` value is migrated to Default. Multi-agent collaboration is **not implemented** in this
+  release: there are no agent-team controls and both pipelines run on the configured single route.
+- Budgets are **unlimited by default** (`0`): translation batch chars/blocks, the four note context
+  budgets and the note turn timeout. `0` means “translate/inject without a cap”, not “off”. Ranges:
+  batch chars and each context budget `0–1000000`, batch blocks `0–1000`, note turn timeout
+  `0–1440` minutes, concurrency `1–32` (default `8`).
+- Each budget has an **Unlimited** checkbox (checked = `0`) and a **Generous preset** button that fills
+  bounded values in one click: batch chars `60000`, blocks `100`, concurrency `8`; context
+  `200000`/`200000`/`200000`/`100000` bytes; turn timeout `120` minutes.
 - Settings are stored in the plugin data directory (`<workspace>/.dsh-paper-translator/model-config.json`)
   and take effect without a plugin reload; empty model fields keep following the DSH default route.
+  Tuned values are preserved on upgrade, while an untouched set of old default budgets is upgraded to
+  the new unlimited defaults.
 - API keys are written to the DSH credential store, never logged and never returned to the browser;
   a provider without a declared credential reference must be configured in the DSH Models settings.
 - The panel requires plugin **1.11.0**; on an older Host it shows a graceful “not enabled” state.
@@ -96,14 +113,14 @@ model, reasoning, four context budgets and turn timeout), plus provider **API ke
 | Platform | Status | Evidence |
 |---|---|---|
 | Windows | **Verified** | Full pipeline on the maintainer machine: DSH host, Python/PyMuPDF extraction, headless-Chrome PDF. |
-| macOS | **CI-tested, mocked layer** | Platform code paths are unit-tested; the mocked suite runs on `macos-latest` in CI. A real DSH + PyMuPDF + Chrome run is **not verified**. |
-| Linux | **CI-tested, mocked layer** | Same as macOS, run on `ubuntu-latest` in CI. A real DSH + PyMuPDF + Chrome run is **not verified**. |
+| macOS | **Pending real verification** | Platform code paths are unit-tested and the mocked suite runs on `macos-latest` in CI; a real DSH + PyMuPDF + Chrome run awaits user verification. |
+| Linux | **Unverified, not maintained** | Not tested in this release and currently not a maintenance target. The platform detection code and the mocked `ubuntu-latest` CI branch are retained, but CI proves branches only, not a real run. |
 
 The plugin runs on local Python 3.8+ (3.10+ recommended) and a Chromium-family browser for PDF
 output (without a browser only HTML and Markdown are produced). The private virtual environment uses
 `Scripts\python.exe` on Windows and `bin/python` on macOS/Linux. See
 [docs/PLATFORMS.md](docs/PLATFORMS.md) for discovery order, common install locations and how to
-report macOS/Linux evidence.
+report macOS evidence.
 
 ## Documentation
 

@@ -350,12 +350,18 @@ if (healthJson.stageReasoning?.inlineRepair !== 'low') throw new Error('health m
 if (healthJson.usageAccounting !== true) throw new Error('health does not advertise usage accounting');
 if (healthJson.batchApi !== true) throw new Error('health does not advertise the batch API');
 if (healthJson.version !== '1.11.0') throw new Error(`health plugin version is ${healthJson.version}, expected 1.11.0`);
-if (healthJson.codegen !== 'v1.21.0-model-settings-platform') throw new Error(`health codegen is ${healthJson.codegen}`);
+if (healthJson.codegen !== 'v1.22.0-unlimited-budgets-auto-align') throw new Error(`health codegen is ${healthJson.codegen}`);
 // PT-16: Model settings surface is advertised and the settings file is state only.
 if (healthJson.modelsApi?.version !== 1 || healthJson.modelsApi?.configurable !== true || typeof healthJson.modelsApi?.apiKeys !== 'object') {
   throw new Error(`health.modelsApi is malformed: ${JSON.stringify(healthJson.modelsApi)}`);
 }
 if (!String(healthJson.modelsApi?.configFile || '').endsWith('model-config.json')) throw new Error('health.modelsApi.configFile is wrong');
+if (JSON.stringify(healthJson.modelsApi?.reasoningEfforts) !== JSON.stringify(['', 'low', 'high', 'max'])) {
+  throw new Error(`health.modelsApi.reasoningEfforts is wrong: ${JSON.stringify(healthJson.modelsApi?.reasoningEfforts)}`);
+}
+if (!healthJson.modelsApi?.presets?.translation || !healthJson.modelsApi?.presets?.notes) {
+  throw new Error('health.modelsApi.presets is missing');
+}
 if (healthJson.notesApi?.modelConfigurable !== true || !healthJson.notesApi?.contextBudgets) {
   throw new Error('health.notesApi does not advertise the configurable model/context budgets');
 }
@@ -374,9 +380,20 @@ if (healthJson.notesApi?.modelConfigurable !== true || !healthJson.notesApi?.con
   if (modelsGet.json.catalog.unavailable !== true) {
     throw new Error('the mocked Host has no model catalog, so GET /models must report it unavailable');
   }
-  const badRange = await callJson('PUT', '/paper-translator/api/models', { translation: { batchChars: 5 } }, modelAuth);
+  const badRange = await callJson('PUT', '/paper-translator/api/models', { translation: { batchChars: -1 } }, modelAuth);
   if (badRange.status !== 400 || !Array.isArray(badRange.json?.errors) || !badRange.json.errors.length) {
-    throw new Error(`an out-of-range batchChars must be 400 with errors[], got ${badRange.status} ${badRange.body}`);
+    throw new Error(`a negative batchChars must be 400 with errors[], got ${badRange.status} ${badRange.body}`);
+  }
+  const unlimitedOk = await callJson('PUT', '/paper-translator/api/models', {
+    translation: { batchChars: 0, batchBlocks: 0, concurrency: 8 },
+    notes: { context: { graph: 0, edge: 0, article: 0, attachments: 0 }, turnTimeoutMinutes: 0 },
+  }, modelAuth);
+  if (unlimitedOk.status !== 200 || unlimitedOk.json?.settings?.translation?.batchChars !== 0) {
+    throw new Error(`0 (unlimited) budgets must be accepted, got ${unlimitedOk.status} ${unlimitedOk.body}`);
+  }
+  if (JSON.stringify(unlimitedOk.json?.reasoningEfforts) !== JSON.stringify(['', 'low', 'high', 'max'])) {
+    // The empty first value is the explicit "DSH default" option.
+    throw new Error(`models reasoningEfforts is wrong: ${JSON.stringify(unlimitedOk.json?.reasoningEfforts)}`);
   }
   const badRoute = await callJson('PUT', '/paper-translator/api/models', {
     notes: { provider: 'mock-provider', model: 'mock-model' },
@@ -501,8 +518,8 @@ if (!Array.isArray(healthGraphUi?.mutations)
 // PT-13 §3: static memory-injection budget + snapshot-retention metadata.
 const healthGraphContext = healthJson.graphApi?.context;
 if (healthGraphContext?.edgeInjection !== 'edge-context'
-  || healthGraphContext?.budget?.graph !== 5000
-  || healthGraphContext?.budget?.edge !== 4000
+  || healthGraphContext?.budget?.graph !== 0
+  || healthGraphContext?.budget?.edge !== 0
   || healthGraphContext?.snapshotRetention !== 8) {
   throw new Error(`health graphApi.context is wrong: ${JSON.stringify(healthGraphContext)}`);
 }
@@ -1862,6 +1879,12 @@ console.log('legacy title lazy migration + graph sync + idempotency ok');
 
 /* ============ PT-13 §3: honest edge-first injection + awaited graph sync ==== */
 const pt13GraphUrl = `${libraryUrl}/documents/${uploadedDoc.id}/graph`;
+// PT-17: the default edge budget is now unlimited; this PT-13 section keeps
+// asserting the truncation contract with an explicit 4000-byte budget.
+const pt13BudgetPut = await callJson('PUT', '/paper-translator/api/models', {
+  notes: { context: { graph: 5000, edge: 4000, article: 2200, attachments: 1200 } },
+}, auth);
+if (pt13BudgetPut.status !== 200) throw new Error(`PT-17 edge budget fixture failed: ${pt13BudgetPut.status} ${pt13BudgetPut.body}`);
 function pt13Frame(lines, type) {
   return lines.find((event) => event.type === type);
 }
@@ -2014,6 +2037,7 @@ if (pt13BigDetail.json.note?.edgeInjection?.truncated !== true
   || pt13BigDetail.json.note.edgeInjection.bytes !== pt13BigEvent.bytes) {
   throw new Error(`PT-13 truncated edgeInjection is not persisted honestly: ${pt13BigDetail.body}`);
 }
+await callJson('POST', '/paper-translator/api/models/reset', {}, auth);
 console.log('PT-13 edge-context frame order/budget/provenance ok');
 
 // A failed graph sync is visible in done.graphSync (ok:false, 2 attempts) but
