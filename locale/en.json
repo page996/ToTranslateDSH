@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Paper PDF Translator",
+    "description": "Extract a research-paper PDF, verify proper nouns and subject terms with web search, translate it, and typeset a LaTeX-rendered document with formulas, figures and tables embedded."
+  }
+}

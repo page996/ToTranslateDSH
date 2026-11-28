@@ -1,0 +1,82 @@
+{
+  "name": "@page996/dsh-paper-translator",
+  "version": "1.10.0",
+  "private": false,
+  "description": "Paper PDF translation, material library and bilingual reading workbench for DeepSeek Harness: formula-aware extraction, web-verified terminology, LaTeX-typeset translation, isolated note sessions with source-article tools, an operable note graph, and a guided environment self-check that installs only missing local dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node tools/run-tests.mjs",
+    "hygiene": "node tools/ci/check-repo-hygiene.mjs",
+    "workflows": "node tools/ci/check-workflows.mjs",
+    "pack:check": "npm pack --dry-run --json > pack.json && node tools/ci/check-pack-contents.mjs pack.json",
+    "ci": "npm run workflows && npm run hygiene && npm run test && npm run pack:check"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets",
+    "python/*.py",
+    "python/requirements.txt",
+    "python/README.md",
+    "skills",
+    "docs",
+    "README.md",
+    "tools/*.mjs",
+    "tools/*.py",
+    "tools/fixtures",
+    "tools/ci"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "pdf",
+    "translation",
+    "paper",
+    "latex",
+    "pymupdf",
+    "bilingual-reader",
+    "notes",
+    "knowledge-graph"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "page996",
+    "url": "https://github.com/page996"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/page996/ToTranslateDSH.git"
+  },
+  "homepage": "https://github.com/page996/ToTranslateDSH#readme",
+  "bugs": {
+    "url": "https://github.com/page996/ToTranslateDSH/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}

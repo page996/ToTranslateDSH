@@ -1,0 +1,2 @@
+# Runtime dependencies of the paper-translator Python pipeline (install only missing).
+PyMuPDF>=1.24,<2

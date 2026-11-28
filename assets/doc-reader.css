@@ -1,0 +1,687 @@
+/**
+ * PT-06 shared continuous structural reader — styles for `doc-reader.js`.
+ *
+ * Two continuous paper-style columns, each an independent scroller. All rules
+ * are scoped under `.dr-root` so this stylesheet can be dropped into reader.html
+ * / workbench.html next to the existing page styles without collisions.
+ *
+ * Typography is driven by per-block inline CSS variables written by the JS:
+ *   --dr-base        document body size (15px, contract §6.6)
+ *   --dr-size        block size multiplier from block.style.size
+ *   --dr-zoom        per-column zoom factor (set on .dr-pane)
+ *   --dr-weight / --dr-style / --dr-align
+ *   --dr-first-indent / --dr-left-indent / --dr-lh / --dr-sb / --dr-sa
+ * Every spacing value is an em of the block's own font size; density follows
+ * the paper's own style instead of card padding.
+ */
+
+/* ------------------------------------------------------------------ shell */
+
+.dr-root {
+  --dr-base: 15px;
+  /* PT-07 A2-1: Latin families first (unchanged), then an installed Regular CJK
+   * serif. Only the Heavy cut of the legacy Source Han serif family is installed
+   * on this machine, so that entry silently resolved every CJK (and even Latin)
+   * glyph to the Heavy face, and the legacy partial-coverage song face covered
+   * only a few glyphs. Keep the installed Regular "Noto Serif SC" before the
+   * fallbacks; no network fonts. */
+  --dr-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino,
+    Georgia, "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", SimSun,
+    "Times New Roman", serif;
+  --dr-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --dr-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+  --dr-ink: #211e19;
+  --dr-ink-soft: #4b453b;
+  --dr-muted: #766d5f;
+  --dr-faint: #a69c8c;
+  --dr-paper: #fffefa;
+  --dr-paper-2: #f6f3ea;
+  --dr-rule: #e4ded1;
+  --dr-rule-soft: #efe9dc;
+  --dr-accent: #8a5a18;
+  --dr-hot: #ffe98a;
+  --dr-hot-edge: #f0d264;
+  --dr-active: #f7e3ae;
+  --dr-active-edge: #dfc079;
+  --dr-approx: #b07b1f;
+  --dr-quote: #f8dfae;
+  --dr-split: 50%;
+  --dr-splitter-w: 9px;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--dr-paper);
+  color: var(--dr-ink);
+  font-family: var(--dr-serif);
+  font-size: var(--dr-base);
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-variant-ligatures: common-ligatures;
+}
+
+.dr-root,
+.dr-root *,
+.dr-root *::before,
+.dr-root *::after {
+  box-sizing: border-box;
+}
+
+.dr-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: calc(var(--dr-split, 50%) - (var(--dr-splitter-w) / 2)) var(--dr-splitter-w) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.dr-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dr-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: #cfc6b5 transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dr-scroll:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(138, 90, 24, 0.22);
+}
+
+/* ---------------------------------------------------------------- splitter */
+
+.dr-splitter {
+  position: relative;
+  z-index: 4;
+  width: var(--dr-splitter-w);
+  cursor: col-resize;
+  touch-action: none;
+  background: linear-gradient(90deg, transparent 0 3px, var(--dr-rule) 3px 6px, transparent 6px);
+  transition: background-color 0.12s ease;
+}
+
+.dr-splitter:hover,
+.dr-splitter:focus-visible,
+.dr-splitter.dr-splitter-dragging {
+  background: linear-gradient(90deg, transparent 0 3px, var(--dr-accent) 3px 6px, transparent 6px);
+  outline: none;
+}
+
+/* ----------------------------------------------------------------- article */
+
+.dr-article {
+  min-height: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 30px 88px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.dr-article[lang^="zh"] {
+  line-break: strict;
+}
+
+/* Lazy segment: rendered segments must not disturb the paper flow, so they
+ * become transparent boxes (`display: contents`); pending segments reserve an
+ * estimated height so the scrollbar stays usable. */
+.dr-seg {
+  display: contents;
+}
+
+.dr-seg-pending {
+  display: block;
+  height: 320px;
+  border-radius: 3px;
+  background:
+    repeating-linear-gradient(180deg, rgba(246, 243, 234, 0.72) 0 22px, rgba(250, 248, 242, 0.35) 22px 44px);
+  opacity: 0.55;
+}
+
+/* ------------------------------------------------------------------ blocks */
+
+.dr-block {
+  position: relative;
+  font-size: calc(var(--dr-base, 15px) * var(--dr-size, 1) * var(--dr-zoom, 1));
+  font-weight: var(--dr-weight, 400);
+  font-style: var(--dr-style, normal);
+  text-align: var(--dr-align, left);
+  line-height: var(--dr-lh, 1.55);
+  text-indent: calc(var(--dr-first-indent, 0) * 1em);
+  margin-left: calc(var(--dr-left-indent, 0) * 1em);
+  margin-top: calc(var(--dr-sb, 0.6) * 1em * 0.9);
+  margin-bottom: calc(var(--dr-sa, 0.4) * 1em * 0.9);
+  overflow-wrap: break-word;
+}
+
+/* Semantic heading tags only carry hierarchy; the visual size/weight comes from
+ * block.style so the original paper's typography is restored faithfully. */
+.dr-block h1,
+.dr-block h2,
+.dr-block h3,
+.dr-block h4,
+.dr-block h5 {
+  margin: 0;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  font-style: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: inherit;
+  text-indent: inherit;
+}
+
+.dr-title {
+  letter-spacing: 0.002em;
+  color: var(--dr-ink);
+}
+
+.dr-authors {
+  color: var(--dr-ink-soft);
+  letter-spacing: 0.006em;
+}
+
+.dr-abstract {
+  color: var(--dr-ink-soft);
+}
+
+.dr-heading {
+  color: var(--dr-ink);
+}
+
+.dr-kind-heading {
+  text-indent: 0;
+}
+
+.dr-para {
+  margin: 0;
+  text-justify: inter-ideograph;
+}
+
+.dr-other {
+  color: var(--dr-ink-soft);
+}
+
+.dr-caption {
+  color: var(--dr-muted);
+}
+
+.dr-kind-caption {
+  text-indent: 0;
+}
+
+/* references keep a hanging indent even if the host style has no firstIndent */
+.dr-ref {
+  margin: 0;
+  padding-left: 2em;
+  text-indent: -2em;
+  color: var(--dr-ink-soft);
+}
+
+.dr-ref-heading {
+  color: var(--dr-ink);
+  text-indent: 0;
+}
+
+.dr-kind-reference_heading {
+  padding-top: 0.4em;
+  border-top: 1px solid var(--dr-rule);
+}
+
+.dr-footnote {
+  margin: 0;
+  padding-top: 0.25em;
+  border-top: 1px solid var(--dr-rule-soft);
+  color: var(--dr-muted);
+}
+
+.dr-fn-mark {
+  font-family: var(--dr-sans);
+  font-size: 0.72em;
+  color: var(--dr-accent);
+  margin-right: 0.15em;
+}
+
+/* ------------------------------------------------------------------- lists */
+
+.dr-li {
+  display: flex;
+  align-items: baseline;
+  text-indent: 0;
+}
+
+.dr-li-mark {
+  flex: 0 0 1.6em;
+  min-width: 1.6em;
+  padding-right: 0.15em;
+  text-indent: 0;
+  color: var(--dr-ink-soft);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.dr-li-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-indent: 0;
+}
+
+.dr-li-ordered .dr-li-mark {
+  color: var(--dr-ink-soft);
+}
+
+/* ------------------------------------------------------------------- math */
+
+.dr-root .pt-math {
+  text-indent: 0;
+}
+
+.dr-root .dr-math-inline:not(.pt-math-ready) {
+  color: #44505e;
+  background: rgba(240, 243, 247, 0.72);
+  border-radius: 3px;
+  padding: 0 0.12em;
+}
+
+.dr-root .dr-math-display {
+  display: block;
+  text-align: center;
+  text-indent: 0;
+}
+
+.dr-root .dr-math-display:not(.pt-math-ready) {
+  padding: 0.12em 0;
+  color: #44505e;
+  font-family: var(--dr-serif);
+  overflow-wrap: anywhere;
+}
+
+.dr-root .dr-math-display .katex-display {
+  margin: 0.12em 0;
+}
+
+.dr-root .dr-math-display .katex-display > .katex {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.dr-root .katex {
+  font-size: 1.06em;
+}
+
+.dr-eq-math {
+  text-indent: 0;
+}
+
+/* ------------------------------------------------------------------ figure */
+
+.dr-figure {
+  margin: 0;
+  text-align: center;
+  text-indent: 0;
+}
+
+.dr-asset-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 2px;
+}
+
+.dr-asset-broken {
+  min-height: 60px;
+  border: 1px dashed var(--dr-rule);
+}
+
+.dr-asset-missing {
+  display: grid;
+  place-items: center;
+  min-height: 90px;
+  border: 1px dashed var(--dr-rule);
+  border-radius: 4px;
+  color: var(--dr-faint);
+  font-family: var(--dr-sans);
+  font-size: 0.78em;
+}
+
+.dr-figcaption {
+  margin-top: 0.5em;
+  font-size: 0.9em;
+  color: var(--dr-muted);
+  text-align: center;
+  text-indent: 0;
+}
+
+/* ------------------------------------------------------------------- code */
+
+.dr-code {
+  margin: 0;
+  padding: 0.6em 0.8em;
+  background: var(--dr-paper-2);
+  border: 1px solid var(--dr-rule-soft);
+  border-radius: 6px;
+  font-family: var(--dr-mono);
+  font-size: 0.88em;
+  line-height: 1.5;
+  color: var(--dr-ink-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  text-indent: 0;
+}
+
+.dr-code code {
+  font-family: inherit;
+  font-size: inherit;
+  white-space: inherit;
+}
+
+/* --------------------------------------------------------------- equations */
+
+.dr-equation {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-indent: 0;
+}
+
+.dr-equation-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  text-indent: 0;
+}
+
+.dr-eq-number {
+  flex: none;
+  font-family: var(--dr-sans);
+  font-size: 0.82em;
+  color: var(--dr-muted);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.dr-eq-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* ---------------------------------------------------------------- badges */
+
+.dr-badge,
+.dr-formula-badge {
+  display: inline-block;
+  margin-left: 0.35em;
+  padding: 0 0.4em;
+  border-radius: 4px;
+  border: 1px solid var(--dr-rule);
+  background: var(--dr-paper-2);
+  color: var(--dr-muted);
+  font-family: var(--dr-sans);
+  font-size: 0.72em;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+  vertical-align: 0.1em;
+  text-indent: 0;
+  user-select: none;
+}
+
+.dr-formula-badge {
+  cursor: help;
+  color: #52606f;
+  background: #f1f4f8;
+  border-color: #dbe2ea;
+}
+
+.dr-badge-untranslated {
+  color: #9a3412;
+  background: #fff1e6;
+  border-color: #f6c9a8;
+}
+
+.dr-badge-translation-only {
+  color: #475569;
+  background: #eef2f6;
+  border-color: #d7dee7;
+}
+
+.dr-badge-wrap {
+  display: inline-block;
+  text-indent: 0;
+}
+
+/* untranslated target content shows the source text muted, never a fake pair */
+.dr-root .dr-source-fallback {
+  color: var(--dr-muted);
+}
+
+.dr-root .dr-block.dr-untranslated .dr-text {
+  color: var(--dr-muted);
+}
+
+/* --------------------------------------------------------------- citations */
+
+.dr-root sup.dr-cite {
+  font-size: 0.68em;
+  vertical-align: super;
+  line-height: 0;
+  letter-spacing: 0.01em;
+  color: var(--dr-ink-soft);
+}
+
+/* ---------------------------------------------------- sentence highlight */
+
+.dr-s {
+  border-radius: 2px;
+  transition: background-color 0.1s ease, box-shadow 0.1s ease;
+}
+
+.dr-s.dr-hot {
+  background: var(--dr-hot);
+  box-shadow: inset 0 0 0 1px var(--dr-hot-edge);
+}
+
+.dr-s.dr-active {
+  background: var(--dr-active);
+  box-shadow: inset 0 0 0 1px var(--dr-active-edge);
+}
+
+.dr-s.dr-approx {
+  text-decoration: underline dotted var(--dr-approx);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+.dr-root ::selection {
+  background: rgba(240, 196, 90, 0.45);
+}
+
+mark.dr-quote-hl {
+  background: var(--dr-quote);
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(183, 132, 34, 0.22);
+}
+
+/* ------------------------------------------------------------- empty state */
+
+.dr-empty {
+  padding: 48px 20px;
+  color: var(--dr-muted);
+  font-family: var(--dr-sans);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------- single mode */
+
+.dr-root.dr-single .dr-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.dr-root.dr-single .dr-pane-source,
+.dr-root.dr-single .dr-splitter {
+  display: none;
+}
+
+.dr-root.dr-single .dr-pane-target {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+/* --------------------------------------------------------- narrow / stacked */
+
+@media (max-width: 899px) {
+  .dr-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .dr-splitter {
+    display: none;
+  }
+
+  .dr-pane-source {
+    grid-column: 1;
+    grid-row: 1;
+    border-bottom: 1px solid var(--dr-rule);
+  }
+
+  .dr-pane-target {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .dr-root.dr-single .dr-body {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .dr-root.dr-single .dr-pane-target {
+    grid-row: 1;
+  }
+
+  .dr-article {
+    padding: 14px 18px 56px;
+  }
+}
+
+/* ------------------------------------------------------------------- print */
+
+@media print {
+  .dr-root {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: #fff;
+  }
+
+  .dr-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+    overflow: visible;
+    height: auto;
+  }
+
+  .dr-root.dr-single .dr-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dr-root.dr-single .dr-pane-source {
+    display: none !important;
+  }
+
+  .dr-root:not(.dr-single) .dr-pane-source {
+    display: flex !important;
+  }
+
+  .dr-splitter {
+    display: none !important;
+  }
+
+  .dr-pane,
+  .dr-scroll {
+    display: flex !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  .dr-scroll {
+    border: 0;
+  }
+
+  .dr-article {
+    max-width: none;
+    padding: 0 10pt;
+    min-height: 0;
+  }
+
+  .dr-seg,
+  .dr-seg-pending {
+    display: contents !important;
+    height: auto !important;
+    background: none !important;
+    opacity: 1;
+  }
+
+  .dr-figure,
+  .dr-equation,
+  .dr-code,
+  .dr-block {
+    break-inside: avoid-page;
+  }
+
+  .dr-s.dr-hot,
+  .dr-s.dr-active {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .dr-block {
+    margin-top: calc(var(--dr-sb, 0.6) * 1em * 0.7);
+    margin-bottom: calc(var(--dr-sa, 0.4) * 1em * 0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dr-root *,
+  .dr-root *::before,
+  .dr-root *::after {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,281 @@
+/* PT-08 §C2 — self-contained styles for assets/skill-picker.js.
+ *
+ * Owned by the picker module only: does not import, depend on, or modify
+ * workbench.css / client CSS. Theme variables use the workbench `--wb-*` set
+ * with light-theme fallbacks so the module also renders stand-alone.
+ * Every class is prefixed `ptsp-` to avoid leaking into the host page.
+ */
+
+.ptsp {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font: 12.5px/1.45 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--wb-ink, #23272f);
+}
+
+.ptsp *,
+.ptsp *::before,
+.ptsp *::after {
+  box-sizing: border-box;
+}
+
+.ptsp-label {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  color: var(--wb-muted, #6a7280);
+}
+
+/* ---- summary button --------------------------------------------------- */
+.ptsp-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 5px 9px;
+  border: 1px solid var(--wb-border, #d9dde3);
+  border-radius: 7px;
+  background: var(--wb-surface, #ffffff);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ptsp-button:hover {
+  border-color: var(--wb-accent, #2f6feb);
+  background: var(--wb-accent-soft, #e8effd);
+}
+
+.ptsp-button:focus-visible {
+  outline: 2px solid var(--wb-accent, #2f6feb);
+  outline-offset: 1px;
+}
+
+.ptsp-button[aria-expanded="true"] {
+  border-color: var(--wb-accent, #2f6feb);
+  box-shadow: 0 0 0 2px var(--wb-accent-soft, #e8effd);
+}
+
+.ptsp-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+  background: var(--wb-bg, #f5f6f8);
+}
+
+.ptsp-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ptsp-caret {
+  flex: none;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--wb-muted, #6a7280);
+  transition: transform 0.12s ease;
+}
+
+.ptsp-open .ptsp-caret {
+  transform: rotate(180deg);
+}
+
+/* ---- popover panel ---------------------------------------------------- */
+.ptsp-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: min(320px, 60vh);
+  padding: 7px;
+  border: 1px solid var(--wb-border, #d9dde3);
+  border-radius: 9px;
+  background: var(--wb-surface, #ffffff);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.ptsp-panel[hidden] {
+  display: none;
+}
+
+/* Flipped upward when there is not enough room below (composer at the bottom
+ * of the notes sidebar). */
+.ptsp-panel-up .ptsp-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.ptsp-search {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--wb-border, #d9dde3);
+  border-radius: 6px;
+  background: var(--wb-surface, #ffffff);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+.ptsp-search:focus {
+  outline: none;
+  border-color: var(--wb-accent, #2f6feb);
+  box-shadow: 0 0 0 2px var(--wb-accent-soft, #e8effd);
+}
+
+.ptsp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ptsp-action {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--wb-border, #d9dde3);
+  border-radius: 6px;
+  background: var(--wb-bg, #f5f6f8);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.ptsp-action:hover {
+  border-color: var(--wb-accent, #2f6feb);
+  color: var(--wb-accent, #2f6feb);
+}
+
+.ptsp-action[aria-pressed="true"] {
+  border-color: var(--wb-accent, #2f6feb);
+  background: var(--wb-accent-soft, #e8effd);
+  color: var(--wb-accent, #2f6feb);
+  font-weight: 600;
+}
+
+.ptsp-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- checklist -------------------------------------------------------- */
+.ptsp-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ptsp-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ptsp-row:hover {
+  background: var(--wb-bg, #f5f6f8);
+}
+
+.ptsp-row:focus-within {
+  background: var(--wb-accent-soft, #e8effd);
+}
+
+.ptsp-box {
+  flex: none;
+  margin: 0;
+  accent-color: var(--wb-accent, #2f6feb);
+  cursor: pointer;
+}
+
+.ptsp-box:focus-visible {
+  outline: 2px solid var(--wb-accent, #2f6feb);
+  outline-offset: 1px;
+}
+
+.ptsp-row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ptsp-row-title {
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ptsp-row-id {
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--wb-muted, #6a7280);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ptsp-empty {
+  padding: 8px 4px;
+  font-size: 11.5px;
+  color: var(--wb-muted, #6a7280);
+}
+
+.ptsp-empty[hidden] {
+  display: none;
+}
+
+.ptsp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 5px;
+  border-top: 1px solid var(--wb-border, #d9dde3);
+}
+
+.ptsp-create {
+  padding: 3px 2px;
+  border: 0;
+  background: none;
+  color: var(--wb-accent, #2f6feb);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ptsp-create:hover {
+  text-decoration: underline;
+}
+
+.ptsp-create:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ptsp-hint {
+  flex: 1 1 auto;
+  font-size: 10.5px;
+  color: var(--wb-muted, #6a7280);
+  text-align: right;
+}
+
+.ptsp-disabled .ptsp-row {
+  cursor: default;
+  opacity: 0.7;
+}

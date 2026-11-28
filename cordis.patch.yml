@@ -1,0 +1,21 @@
+- insert:
+    - id: paper-translator
+      # Reference the bundle by its package name so Node's module resolution
+      # finds the installed code. The published package is @page996/...; a
+      # machine that still links an older alias can override this row by id in
+      # its own profile patch.
+      name: '@page996/dsh-paper-translator'
+      config:
+        targetLang: zh-CN
+        # PT-04: 0 = the model decides how many key terms the paper needs
+        # (no hard term cap / no search cap). A positive value is only a soft
+        # cap for evaluation runs.
+        maxTerms: 0
+        # PT-04: vision-first display formula rebuild; `all` is mapped to
+        # `vision` for backwards compatibility. qaMode: full | sample | off.
+        equationRepair: vision
+        qaMode: full
+        # workspaceDir / pythonPath / chromePath / pythonEnvDir / pipMirror are
+        # intentionally NOT set: the Host discovers the interpreter, the browser
+        # and the workspace per machine, and the Environment panel installs only
+        # the missing Python packages (docs/ENVIRONMENT.md).

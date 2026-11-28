@@ -1,0 +1,15 @@
+# Safety net only: package.json ships an explicit "files" list, which takes
+# precedence (files listed there are always included).
+.review/
+.dsh-paper-translator/
+tools-test-workspace/
+**/__pycache__/
+**/*.py[cod]
+.venv/
+python-env/
+*.log
+*.tgz
+pack.json
+tests/
+.github/
+.git/

@@ -1,0 +1,18 @@
+/* PT-06 workbench compare pane.
+ *
+ * The document itself is rendered by the shared continuous structured reader
+ * (assets/doc-reader.js + assets/doc-reader.css); PTCompare in compare.js is only
+ * a compatibility adapter around window.PTDocReader. This file therefore no
+ * longer contains a renderer: the old PT-05 .cmp-* row/cell/splitter/legend
+ * styles and the .pt-math* helpers were removed so they can never leak into the
+ * shared renderer DOM (a stale compare.css is also never served thanks to the
+ * ?v= version parameter in workbench.html).
+ *
+ * Only the host fit lives here. The container geometry (absolute fill of the
+ * paper pane) and the [hidden] rule are owned by workbench.css.
+ */
+#wb-compare .dr-root {
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+}

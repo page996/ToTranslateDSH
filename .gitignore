@@ -1,0 +1,24 @@
+# Node.js
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+python-env/
+
+# Local runtime state and review artifacts
+.review/
+.dsh-paper-translator/
+tools-test-workspace/
+*.log
+
+# Build output
+dist/
+pack.json
+*.tgz
+
+# OS files
+.DS_Store
+Thumbs.db

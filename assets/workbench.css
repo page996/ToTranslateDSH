@@ -1,0 +1,721 @@
+:root {
+  --wb-bar-h: 46px;
+  --wb-status-h: 24px;
+  --wb-notes-w: 420px;
+  --wb-border: #d9dde3;
+  --wb-bg: #f5f6f8;
+  --wb-surface: #ffffff;
+  --wb-ink: #23272f;
+  --wb-muted: #6a7280;
+  --wb-accent: #2f6feb;
+  --wb-accent-soft: #e8effd;
+  --wb-warn: #b45309;
+  --wb-danger: #b91c1c;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--wb-bg);
+  color: var(--wb-ink);
+  font: 13px/1.45 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+/*
+ * WORKBENCH-UX-03: the page shell is a flex column, not a 4-row grid.
+ * The old grid assumed #wb-notice always occupied the `auto` row; it is
+ * `hidden` (display:none) almost always, which shifted #wb-main onto `auto`
+ * (measured 324.6px at 1400x900) and left the 1fr row to the status bar
+ * (505px blank band, unreadable PDF). Flex sizing cannot be desynchronised by a
+ * hidden optional child: bar / notice / status are flex:none, #wb-main takes
+ * all remaining height.
+ */
+#app {
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#wb-bar,
+#wb-notice,
+#wb-status { flex: 0 0 auto; }
+#wb-bar { height: var(--wb-bar-h); }
+#wb-status { height: var(--wb-status-h); }
+#wb-main { flex: 1 1 auto; min-height: 0; min-width: 0; }
+
+/* ------------------------------------------------------ notes sidebar (B4) */
+.pane-tabs { gap: 4px; }
+.pane-tab {
+  font: inherit; font-size: 11.5px; height: 24px; padding: 0 9px;
+  border: 1px solid transparent; border-radius: 6px; background: transparent;
+  color: var(--wb-muted); cursor: pointer;
+}
+.pane-tab:hover { background: #f2f5f9; color: var(--wb-ink); }
+.pane-tab.active { background: #eef4fb; border-color: #cdddeb; color: #24527d; font-weight: 600; }
+.pane-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pane-panel[hidden] { display: none; }
+.notes-toolbar {
+  flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-bottom: 1px solid var(--wb-border); background: #fafbfc;
+}
+.notes-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--wb-muted); }
+/*
+ * PT-15 §4.4: the notes pane navigates through a live graph that now lives in
+ * its own panel beside the chat. The panel is draggable (320-520px, persisted as
+ * pt.notesGraphWidth), collapsible, and degrades to an overlay drawer when the
+ * pane is narrow so the chat is never squeezed to an unusable width.
+ */
+.notes-split {
+  position: relative; flex: 1; min-height: 0; min-width: 0;
+  display: flex; flex-direction: row;
+}
+.notes-split .notes-chat { flex: 1 1 auto; min-width: 0; }
+.notes-graph-resizer {
+  flex: 0 0 7px; width: 7px; position: relative; cursor: col-resize;
+  touch-action: none; background: var(--wb-border);
+  border-left: 1px solid var(--wb-bg); border-right: 1px solid var(--wb-bg);
+}
+.notes-graph-resizer::after {
+  content: '';
+  position: absolute; left: 50%; top: 50%;
+  width: 3px; height: 34px; transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background-image: radial-gradient(circle, #8d99a8 1px, transparent 1.35px);
+  background-size: 3px 5px; background-repeat: repeat-y;
+  opacity: .85; pointer-events: none;
+}
+.notes-graph-resizer:hover,
+.notes-graph-resizer:focus-visible { background: var(--wb-accent); }
+.notes-graph-resizer:hover::after,
+.notes-graph-resizer:focus-visible::after {
+  background-image: radial-gradient(circle, #fff 1.1px, transparent 1.45px);
+  opacity: 1;
+}
+.notes-graph-resizer:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -2px; }
+.notes-graph-panel {
+  flex: 0 0 var(--pt-notes-graph-w, 360px);
+  width: var(--pt-notes-graph-w, 360px);
+  min-width: 0; min-height: 0; max-width: min(520px, 100%);
+  position: relative; display: flex; flex-direction: column; overflow: hidden;
+  border-left: 1px solid var(--wb-border); background: var(--wb-surface);
+  transition: width 180ms ease, flex-basis 180ms ease, opacity 140ms ease;
+}
+.notes-graph-panel[data-collapsed="true"] {
+  flex-basis: 0; width: 0; border-left-width: 0; opacity: 0; pointer-events: none;
+}
+.notes-split[data-collapsed="true"] .notes-graph-resizer { display: none; }
+.notes-split.resizing-graph .notes-graph-panel,
+.notes-split.resizing-graph .notes-graph-resizer { transition: none; }
+/* Narrow pane (<760px) / narrow window (<900px): the graph floats over the chat
+ * as a drawer instead of stealing width from it. */
+.notes-split[data-narrow="true"] .notes-graph-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 8;
+  width: min(var(--pt-notes-graph-w, 360px), 92%);
+  max-width: 520px;
+  box-shadow: -6px 0 18px rgba(20, 30, 45, .14);
+  transition: transform 180ms ease, opacity 140ms ease;
+}
+.notes-split[data-narrow="true"] .notes-graph-resizer { display: none; }
+.notes-split[data-narrow="true"] .notes-graph-panel[data-collapsed="true"] {
+  flex-basis: auto; width: min(var(--pt-notes-graph-w, 360px), 92%);
+  opacity: 0; pointer-events: none; transform: translateX(104%);
+}
+.notes-graph-bar {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  padding: 4px 6px; border-bottom: 1px solid #f0f2f5; background: #fafbfc; min-width: 0;
+}
+.notes-graph-label { flex: none; font-size: 10.5px; font-weight: 600; color: #2f3b49; }
+.notes-graph-bar .notes-status { flex: 1 1 60px; min-width: 0; }
+.notes-graph-bar .pane-btn { flex: none; height: 20px; padding: 1px 6px; font-size: 10.5px; }
+.notes-graph-bar .pane-btn:disabled { opacity: .45; cursor: not-allowed; }
+.notes-graph-host {
+  flex: 1; min-height: 0; min-width: 0; position: relative; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.notes-graph-host > .pt-gv { flex: 1; min-height: 0; height: 100%; }
+.notes-graph-empty { padding: 10px; font-size: 11.5px; color: var(--wb-muted); overflow-wrap: anywhere; }
+.notes-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.notes-node-title {
+  flex: none; padding: 6px 10px; font-size: 11.5px; font-weight: 600; color: #2f3b49;
+  border-bottom: 1px solid #f0f2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.notes-chat-log { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.note-msg { max-width: 94%; border-radius: 8px; padding: 6px 9px; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-msg.user { align-self: flex-end; background: #e8f1fb; border: 1px solid #d2e2f3; }
+.note-msg.assistant { align-self: flex-start; background: #f7f9fc; border: 1px solid #e6ebf1; }
+.note-msg.system { align-self: center; background: transparent; color: var(--wb-muted); font-size: 11px; }
+.note-msg.error { align-self: stretch; background: #fdf0f0; border: 1px solid #f0c2c2; color: #8c2f2f; }
+.note-tool {
+  align-self: stretch; border: 1px dashed #d9e2ec; border-radius: 7px; padding: 5px 8px;
+  font-size: 11px; color: #3d4a58; background: #fbfcfe; overflow-wrap: anywhere;
+}
+.note-tool .tool-name { font-weight: 600; color: #24527d; margin-right: 4px; }
+.note-tool.error { border-color: #f0c2c2; background: #fdf6f6; color: #8c2f2f; }
+.note-usage { align-self: flex-start; color: var(--wb-muted); font-size: 10.5px; }
+.notes-selection {
+  flex: none; margin: 0 8px 4px; padding: 5px 7px; border-left: 3px solid #e0b93f;
+  background: #fff9e6; border-radius: 0 6px 6px 0; font-size: 11px; color: #5c4a00;
+  max-height: 64px; overflow: auto; white-space: pre-wrap;
+}
+/* PT-15 §4.5: the selection chip always carries an explicit close affordance so
+ * an injection that is kept for retry (409/failure) never traps the user. */
+.notes-selection .sel-head { display: flex; align-items: flex-start; gap: 6px; }
+.notes-selection .sel-head .sel-text { flex: 1; min-width: 0; }
+.notes-selection .sel-close {
+  flex: none; width: 18px; height: 18px; padding: 0; line-height: 16px;
+  border: 1px solid #e2d3a2; border-radius: 50%; background: #fffdf5;
+  color: #7a5a00; font: inherit; font-size: 13px; cursor: pointer;
+}
+.notes-selection .sel-close:hover { background: #f3e6bd; }
+.notes-selection .sel-actions { display: flex; gap: 4px; margin-top: 3px; }
+.notes-selection .sel-actions button { font: inherit; font-size: 10.5px; border: 1px solid #e2d3a2; background: #fffdf5; border-radius: 5px; padding: 1px 6px; cursor: pointer; }
+.notes-composer { flex: none; border-top: 1px solid var(--wb-border); padding: 6px 8px; background: #fafbfc; display: flex; flex-direction: column; gap: 5px; }
+.notes-composer textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 38px; max-height: 140px;
+  font: inherit; font-size: 12px; line-height: 1.5; padding: 5px 7px; border: 1px solid var(--wb-border);
+  border-radius: 6px; background: #fff; color: var(--wb-ink);
+}
+.notes-actions { display: flex; gap: 5px; align-items: center; }
+.notes-actions .pane-btn.primary { background: #2f6fbf; border-color: #2f6fbf; color: #fff; }
+.notes-actions .pane-btn.primary:disabled { opacity: .5; }
+.notes-actions #wb-notes-harness { margin-left: auto; }
+#wb-notes-input:disabled { opacity: .6; }
+
+/* ------------------------------------------------------------ graph pane */
+.graph-list { flex: none; max-height: 36%; overflow: auto; border-bottom: 1px solid var(--wb-border); padding: 4px; }
+.graph-node {
+  display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 6px;
+  font-size: 12px; cursor: pointer; min-width: 0;
+}
+.graph-node:hover { background: #f2f6fb; }
+.graph-node.active { background: #e8f1fb; }
+.graph-node .g-kind { flex: none; font-size: 10px; color: #24527d; background: #eef4fb; border-radius: 4px; padding: 0 4px; }
+.graph-node .g-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-node .g-snap { flex: none; font-size: 10px; color: var(--wb-muted); }
+.graph-detail { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; font-size: 11.5px; color: #33404e; }
+.graph-section { margin-bottom: 8px; }
+.graph-section h4 { margin: 0 0 3px; font-size: 11px; color: var(--wb-muted); font-weight: 600; }
+.graph-section .g-line { padding: 2px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.graph-edge { border-left: 2px solid #cdddeb; padding: 3px 0 3px 7px; margin: 3px 0; }
+.graph-edge .g-edge-head { font-weight: 600; color: #24527d; }
+.graph-edge .g-edge-delta { font-size: 10.5px; color: #5c6a78; overflow-wrap: anywhere; white-space: pre-wrap; }
+.graph-warn { color: #8c5a12; background: #fff7e8; border-radius: 5px; padding: 4px 7px; font-size: 11px; margin-bottom: 6px; }
+
+/* --------------------------------------------------------- evidence pane */
+.evidence-search {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 11.5px; padding: 4px 7px;
+  border: 1px solid var(--wb-border); border-radius: 6px; background: #fff; color: var(--wb-ink);
+}
+.evidence-id { font-family: ui-monospace, monospace; font-size: 10.5px; color: #24527d; }
+.evidence-cite {
+  color: #2f6fbf; border-bottom: 1px dotted #2f6fbf; cursor: pointer; white-space: nowrap;
+}
+.evidence-cite:hover { background: #eef4fb; }
+.evidence-pre {
+  margin: 0; padding: 6px 8px; background: #f7f9fc; border: 1px solid #e6ebf1; border-radius: 6px;
+  font-size: 11px; line-height: 1.5; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------- skill dock (SKILL-DOCK-01) */
+#wb-notes-pane .pane-tabs { min-width: 0; overflow: hidden; }
+.pane-tab { flex: none; }
+.skills-list { flex: none; max-height: 30%; overflow: auto; border-bottom: 1px solid var(--wb-border); padding: 4px; }
+.skill-row {
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px;
+  font-size: 12px; cursor: pointer; min-width: 0;
+}
+.skill-row:hover { background: #f2f6fb; }
+.skill-row.active { background: #e8f1fb; }
+.skill-row .skill-scope {
+  flex: none; font-size: 10px; border-radius: 4px; padding: 0 4px;
+  border: 1px solid #cdddeb; background: #eef4fb; color: #24527d;
+}
+.skill-row .skill-scope.workflow { border-color: #d9c9e8; background: #f4eefb; color: #5b3f86; }
+.skill-row .skill-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.skill-row .skill-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-row .skill-meta { font-size: 10.5px; color: var(--wb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-row .skill-builtin {
+  flex: none; font-size: 9.5px; color: #11643b; border: 1px solid #b8e0c8;
+  background: #eefaf2; border-radius: 4px; padding: 0 3px;
+}
+.skill-row .skill-toggle { flex: none; display: inline-flex; align-items: center; }
+.skill-row .skill-toggle input { width: 13px; height: 13px; margin: 0; }
+.skill-row.off .skill-title { color: var(--wb-muted); }
+.skills-editor { flex: 1; min-height: 140px; overflow: auto; padding: 6px 8px; }
+.skills-form[hidden] { display: none; }
+.skills-field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.skills-field > label { font-size: 10.5px; color: var(--wb-muted); }
+.skills-field input[type="text"],
+.skills-field textarea,
+.skills-field select {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 4px 6px;
+  border: 1px solid var(--wb-border); border-radius: 6px; background: #fff; color: var(--wb-ink);
+}
+.skills-field textarea { resize: vertical; line-height: 1.5; }
+.skills-row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.skills-row .skills-field { flex: 1; min-width: 140px; margin-bottom: 0; }
+.skills-enabled {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;
+  color: var(--wb-ink); padding-bottom: 5px; white-space: nowrap;
+}
+.skills-enabled input { width: 13px; height: 13px; margin: 0; }
+.skills-id {
+  font-size: 10.5px; color: var(--wb-muted); font-family: ui-monospace, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-left: auto; padding-bottom: 5px; max-width: 50%;
+}
+.skills-form-actions { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.skills-form-actions .pane-btn.primary { background: #2f6fbf; border-color: #2f6fbf; color: #fff; }
+.skills-form-actions .pane-btn.primary:disabled { opacity: .5; }
+.skills-form-actions .pane-btn.danger { color: var(--wb-danger); border-color: #f0c2c2; }
+.skills-form-actions .pane-btn[hidden] { display: none; }
+.skills-preview {
+  flex: none; border-top: 1px solid var(--wb-border); background: #fbfcfd;
+  padding: 6px 8px; max-height: 38%; overflow: auto;
+}
+.skills-preview-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.skills-preview-title { font-size: 11px; font-weight: 600; color: var(--wb-muted); letter-spacing: .04em; }
+.skills-preview-head select {
+  font: inherit; font-size: 11px; height: 22px; border: 1px solid var(--wb-border);
+  border-radius: 6px; background: #fff; color: var(--wb-ink);
+}
+.skills-preview-text {
+  margin: 6px 0 0; padding: 6px 8px; background: #fff; border: 1px solid var(--wb-border);
+  border-radius: 6px; font-family: ui-monospace, monospace; font-size: 10.5px; line-height: 1.45;
+  max-height: 180px; overflow: auto; width: 100%; box-sizing: border-box; resize: vertical;
+  color: var(--wb-ink);
+}
+.skills-preview-text[hidden] { display: none; }
+.skills-preview-meta {
+  margin-top: 5px; font-size: 10.5px; color: #24527d; overflow-wrap: anywhere;
+}
+.skills-preview-meta:empty { display: none; }
+.skills-preview-warn {
+  margin-top: 5px; padding: 4px 7px; border-radius: 6px; font-size: 10.5px;
+  color: #8c5a12; background: #fff7e8; border: 1px solid #f0d3a7;
+}
+.skills-preview-warn[hidden] { display: none; }
+.skills-preview .file-empty { padding: 6px 2px 0; }
+#wb-skills-preview-empty[hidden] { display: none; }
+
+/* --------------------------------------- notes mode switch + skill-context chip */
+.notes-mode { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.notes-mode-label { font-size: 10.5px; color: var(--wb-muted); }
+.notes-mode .mode-btn {
+  font: inherit; font-size: 10.5px; height: 20px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid var(--wb-border); background: #fff; color: var(--wb-muted); cursor: pointer;
+}
+.notes-mode .mode-btn:hover { background: #f2f6fb; }
+.notes-mode .mode-btn.active {
+  background: #e8f1fb; border-color: #cdddeb; color: #24527d; font-weight: 600;
+}
+.notes-mode-hint {
+  margin-left: auto; font-size: 10px; color: var(--wb-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 58%;
+}
+.notes-skill-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.notes-skill-row[hidden] { display: none; }
+.notes-skill-select {
+  flex: 1; min-width: 0; font: inherit; font-size: 11px; height: 22px; padding: 0 4px;
+  border: 1px solid var(--wb-border); border-radius: 6px; background: #fff; color: var(--wb-ink);
+}
+.note-skill-chip {
+  align-self: stretch; border: 1px solid #cdddeb; background: #f2f7fd;
+  border-radius: 7px; overflow: hidden;
+}
+.note-skill-chip .skill-chip-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+  border: 0; background: transparent; font: inherit; font-size: 11px; color: #24527d;
+  padding: 4px 8px; cursor: pointer;
+}
+.note-skill-chip .skill-chip-head:hover { background: #e8f1fb; }
+.note-skill-chip .skill-chip-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-skill-chip .skill-chip-toggle { flex: none; font-size: 10px; }
+.note-skill-chip .skill-chip-text {
+  margin: 0; padding: 6px 8px; border-top: 1px dashed #cdddeb; font-size: 10.5px;
+  line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 220px; overflow: auto; color: #3d4a58; background: #fff;
+}
+.note-skill-chip .skill-chip-text[hidden] { display: none; }
+
+/* ---------------------------------------------------- compare context menu */
+.cmp-menu {
+  position: fixed; z-index: 40; min-width: 168px; padding: 4px;
+  background: #fff; border: 1px solid var(--wb-border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(20, 32, 48, .18); font-size: 12px;
+}
+.cmp-menu button {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent;
+  font: inherit; font-size: 12px; padding: 6px 9px; border-radius: 5px; cursor: pointer; color: var(--wb-ink);
+}
+.cmp-menu button:hover { background: #f2f6fb; }
+.cmp-menu .menu-sep { height: 1px; background: var(--wb-border); margin: 3px 4px; }
+.cmp-menu .menu-hint { color: var(--wb-muted); font-size: 10.5px; padding: 3px 9px; }
+
+/* ------------------------------------------------------------- top bar */
+#wb-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  background: var(--wb-surface);
+  border-bottom: 1px solid var(--wb-border);
+  min-width: 0;
+}
+#wb-bar .wb-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
+#wb-bar .wb-logo { font-size: 17px; line-height: 1; }
+#wb-bar .wb-title { display: flex; flex-direction: column; min-width: 0; }
+#wb-bar #wb-name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+#wb-bar #wb-sub { color: var(--wb-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+#wb-bar .badge {
+  flex: none; font-size: 10.5px; border-radius: 999px; padding: 1px 8px;
+  border: 1px solid var(--wb-border); color: var(--wb-muted); background: #fafbfc;
+}
+#wb-bar .badge.running { color: var(--wb-warn); border-color: #f0d3a7; background: #fff7e8; }
+#wb-bar .badge.translated { color: #11643b; border-color: #b8e0c8; background: #eefaf2; }
+#wb-bar .badge.failed { color: var(--wb-danger); border-color: #f0c2c2; background: #fdf0f0; }
+
+.wb-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.wb-actions button {
+  height: 28px; padding: 0 10px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--wb-border); background: var(--wb-surface); color: var(--wb-ink);
+  font: inherit; font-size: 12px; white-space: nowrap;
+}
+.wb-actions button:hover:not(:disabled) { border-color: #b9c2cf; background: #f8f9fb; }
+.wb-actions button:disabled { opacity: .45; cursor: default; }
+.wb-actions button[aria-pressed="true"] { border-color: var(--wb-accent); color: var(--wb-accent); background: var(--wb-accent-soft); }
+.wb-actions label.zoom { display: inline-flex; align-items: center; gap: 4px; color: var(--wb-muted); font-size: 11px; white-space: nowrap; }
+.wb-actions label.zoom input[type="range"] { width: 64px; accent-color: var(--wb-accent); }
+.wb-actions label.zoom span { min-width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
+.wb-sep { width: 1px; height: 20px; background: var(--wb-border); margin: 0 2px; }
+
+/* ------------------------------------------------------------- notices */
+#wb-notice {
+  padding: 6px 12px; font-size: 12px; border-bottom: 1px solid var(--wb-border);
+  background: #fff7e8; color: var(--wb-warn); display: flex; align-items: center; gap: 8px;
+}
+/* Author `display:flex` would otherwise override the UA [hidden] rule and leave
+   an empty notice bar under the top bar after a successful load. */
+#wb-notice[hidden] { display: none; }
+#wb-notice.error { background: #fdf0f0; color: var(--wb-danger); }
+#wb-notice button { margin-left: auto; font: inherit; font-size: 11.5px; padding: 2px 8px; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; }
+
+/* -------------------------------------------------------------- main */
+/*
+ * WORKBENCH-UX-03: flex row instead of a fixed-column grid so the paper pane
+ * always takes the remaining width and the sidebar can animate its width to 0
+ * without leaving a blank band or overlapping the paper. All children are
+ * height-stretched by the flex container; only inner panels scroll.
+ */
+#wb-main {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+#wb-main.notes-hidden #wb-notes-pane {
+  width: 0;
+  max-width: 0;
+  border-left-width: 0;
+  opacity: 0;
+  border-left-color: transparent;
+  pointer-events: none;
+  visibility: hidden;
+  /* Visibility flips only after the 220ms width transition finishes, so the
+     pane content slides out instead of disappearing on the first frame. */
+  transition: width 220ms ease, max-width 220ms ease, opacity 180ms ease, visibility 0s linear 220ms;
+}
+#wb-main.notes-hidden #wb-splitter {
+  flex-basis: 0;
+  width: 0;
+  opacity: 0;
+  border-width: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+#wb-main.no-anim #wb-notes-pane,
+#wb-main.no-anim #wb-splitter,
+#wb-main.resizing #wb-notes-pane,
+#wb-main.resizing #wb-splitter { transition: none; }
+
+#wb-paper {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  background: var(--wb-surface);
+}
+#wb-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--wb-surface);
+  display: block;
+}
+#wb-frame[hidden] { display: none; }
+
+/* PT-06 compare host (contract §8): the shared continuous structured reader
+   (doc-reader.js/css) owns everything inside #wb-compare. The workbench only
+   provides the container geometry and the hidden rule; no .cmp-* layout here. */
+#wb-compare {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--wb-surface);
+}
+#wb-compare[hidden] { display: none; }
+
+#wb-empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; text-align: center;
+  color: var(--wb-muted); padding: 24px;
+}
+/* Same trap as #wb-notice: author display:flex beats the UA [hidden] rule, so
+   the loading/empty overlay stayed on top of the PDF after load, swallowing
+   wheel/click events over the whole paper pane. */
+#wb-empty[hidden] { display: none; }
+#wb-empty h2 { margin: 0; font-size: 17px; color: var(--wb-ink); }
+#wb-empty p { margin: 0; max-width: 460px; }
+
+/* Running progress banner (contract §1): phase + percentage, never a
+   half-built comparison view. pointer-events:none keeps the source PDF usable. */
+#wb-progress {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(520px, calc(100% - 24px));
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .96);
+  border: 1px solid var(--wb-border);
+  box-shadow: 0 4px 16px rgba(20, 30, 45, .14);
+  font-size: 12px;
+  color: var(--wb-ink);
+  pointer-events: none;
+}
+#wb-progress[hidden] { display: none; }
+#wb-progress .wb-progress-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+#wb-progress .wb-progress-track {
+  flex: 0 0 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: #e8ecf1;
+  overflow: hidden;
+}
+#wb-progress #wb-progress-bar {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: var(--wb-accent);
+  transition: width 300ms ease;
+}
+
+#wb-splitter {
+  flex: 0 0 9px;
+  width: 9px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--wb-border);
+  border-left: 1px solid var(--wb-bg);
+  border-right: 1px solid var(--wb-bg);
+  transition: width 220ms ease, flex-basis 220ms ease, opacity 180ms ease, background 120ms ease;
+}
+/* Always-visible grip: the handle is discoverable without hovering (the old 6px
+   plain strip read as a divider, not as a draggable control). */
+#wb-splitter::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 42px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background-image: radial-gradient(circle, #8d99a8 1px, transparent 1.35px);
+  background-size: 4px 6px;
+  background-repeat: repeat-y;
+  background-position: center top;
+  opacity: .85;
+  pointer-events: none;
+}
+#wb-splitter:hover,
+#wb-splitter:focus-visible,
+#wb-splitter.dragging { background: var(--wb-accent); }
+#wb-splitter:hover::after,
+#wb-splitter:focus-visible::after,
+#wb-splitter.dragging::after {
+  background-image: radial-gradient(circle, #ffffff 1.1px, transparent 1.45px);
+  opacity: 1;
+}
+#wb-splitter:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -2px; }
+
+#wb-notes-pane {
+  flex: 0 0 auto;
+  width: var(--wb-notes-w);
+  max-width: var(--wb-notes-w);
+  min-width: 0; min-height: 0; overflow: hidden; background: #fbfbfc;
+  border-left: 1px solid var(--wb-border); display: flex; flex-direction: column;
+  transition: width 220ms ease, max-width 220ms ease, opacity 180ms ease, visibility 0s linear 0s;
+}
+#wb-notes-pane .pane-head {
+  flex: none; height: 34px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px; border-bottom: 1px solid var(--wb-border);
+  font-size: 12px; font-weight: 600; color: var(--wb-ink);
+}
+#wb-notes-pane .pane-body { padding: 14px; color: var(--wb-muted); font-size: 12px; }
+#wb-notes-pane .pane-body code { background: #eef1f5; padding: 1px 4px; border-radius: 4px; }
+#wb-notes-pane .spacer { flex: 1; }
+.pane-btn {
+  font: inherit; font-size: 11px; line-height: 1; height: 22px; padding: 0 7px;
+  border: 1px solid var(--wb-border); border-radius: 6px; background: var(--wb-surface);
+  color: var(--wb-ink); cursor: pointer; white-space: nowrap;
+}
+.pane-btn:hover { background: #f4f6f9; }
+.pane-btn.upload { display: inline-flex; align-items: center; cursor: pointer; }
+.file-toolbar {
+  flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-bottom: 1px solid var(--wb-border); background: #fafbfc;
+}
+.files-path { flex: 1; min-width: 0; font-size: 11px; color: var(--wb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-list { flex: 1; min-height: 80px; overflow: auto; padding: 4px 0; }
+.file-row {
+  display: flex; align-items: center; gap: 6px; padding: 4px 8px; min-width: 0;
+  border-bottom: 1px solid #f0f2f5; font-size: 12px;
+}
+.file-row:hover { background: #f4f7fb; }
+.file-row .file-icon { flex: none; width: 18px; text-align: center; }
+.file-row .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.file-row .file-meta { flex: none; color: var(--wb-muted); font-size: 10.5px; }
+.file-row .file-actions { flex: none; display: flex; gap: 4px; }
+.file-row .file-actions button {
+  height: 20px; padding: 0 6px; font-size: 10.5px; border-radius: 5px;
+  border: 1px solid var(--wb-border); background: var(--wb-surface); cursor: pointer; color: var(--wb-ink);
+}
+.file-row .file-actions button.danger { color: var(--wb-danger); border-color: #f0c2c2; }
+.file-empty { padding: 10px; color: var(--wb-muted); font-size: 11.5px; }
+.output-block { flex: none; border-top: 1px solid var(--wb-border); background: #fbfcfd; max-height: 38%; overflow: auto; }
+.output-head { padding: 6px 10px; font-size: 11px; font-weight: 600; color: var(--wb-muted); letter-spacing: .04em; }
+.output-list { padding: 0 6px 8px; }
+.output-item {
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; font-size: 12px;
+}
+.output-item:hover { background: #f0f5fb; }
+.output-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.output-item .size { color: var(--wb-muted); font-size: 10.5px; }
+
+/* ------------------------------------------------------------- status */
+#wb-status {
+  display: flex; align-items: center; gap: 12px; padding: 0 12px;
+  border-top: 1px solid var(--wb-border); background: var(--wb-surface);
+  color: var(--wb-muted); font-size: 11px; min-width: 0;
+}
+#wb-status #wb-status-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#wb-status #wb-status-right { flex: none; font-variant-numeric: tabular-nums; }
+
+/* -------------------------------------------------------------- toast */
+#wb-toast {
+  position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%);
+  background: #23272f; color: #fff; border-radius: 9px; padding: 7px 14px;
+  font-size: 12px; max-width: min(560px, 80vw); box-shadow: 0 8px 24px rgba(0,0,0,.22);
+  opacity: 0; pointer-events: none; transition: opacity .18s ease; z-index: 30;
+}
+#wb-toast.show { opacity: 1; }
+
+@media (max-width: 900px) {
+  /* Narrow windows keep the pre-existing behaviour: the sidebar is hidden and
+     the paper pane takes the full width (the toggle is not offered). */
+  #wb-notes-pane, #wb-splitter { display: none; }
+  #wb-sidebar-toggle { display: none; }
+  #wb-bar #wb-sub { display: none; }
+  .wb-actions label.zoom { display: none; }
+}
+
+/* ======================================================================== */
+/* PT-15 §4.6: in-window file preview (present cards / [[file:]] / attachments)
+/* ======================================================================== */
+.note-preview {
+  position: fixed; inset: 0; z-index: 60; display: flex;
+  align-items: center; justify-content: center; padding: 24px;
+  background: rgba(16, 24, 36, .42);
+}
+.note-preview[hidden] { display: none; }
+.note-preview-dialog {
+  display: flex; flex-direction: column; width: min(1100px, 96vw); height: min(86vh, 900px);
+  background: #fff; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 18px 48px rgba(10, 18, 30, .35);
+}
+.note-preview-head {
+  flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+  border-bottom: 1px solid var(--wb-border); background: #fafbfc; min-width: 0;
+}
+.note-preview-title {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--wb-ink);
+}
+.note-preview-path {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 10.5px; color: var(--wb-muted); text-align: right;
+}
+.note-preview-body {
+  flex: 1; min-height: 0; overflow: auto; display: flex;
+  align-items: flex-start; justify-content: center; background: #f4f6f9;
+}
+.note-preview-body img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.note-preview-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.note-preview-text {
+  margin: 0; padding: 12px 14px; width: 100%; box-sizing: border-box;
+  white-space: pre-wrap; overflow-wrap: anywhere; background: #fff;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px; line-height: 1.55; color: #26303b;
+}
+.note-preview-message { padding: 18px; font-size: 12px; color: var(--wb-muted); }
+.note-preview-download {
+  margin: 18px auto; display: inline-flex; align-items: center; gap: 6px;
+  font: inherit; font-size: 12px; padding: 6px 12px; border-radius: 7px;
+  border: 1px solid var(--wb-border); background: var(--wb-surface);
+  color: var(--wb-ink); cursor: pointer;
+}
+.note-preview-download:hover { background: #f1f6fc; }
+
+/* ======================================================================== */
+/* PT-15 §4.4: "capture a quote for the graph" mode banner                    */
+/* ======================================================================== */
+.wb-capture-banner {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 55;
+  display: flex; align-items: center; gap: 8px; max-width: min(680px, 92vw);
+  padding: 7px 12px; border-radius: 9px; background: #1f2b3a; color: #fff;
+  box-shadow: 0 8px 22px rgba(10, 18, 30, .28); font-size: 12px;
+}
+.wb-capture-banner[hidden] { display: none; }
+.wb-capture-icon { flex: none; font-size: 14px; }
+.wb-capture-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-capture-banner .pane-btn { flex: none; background: #fff; color: #1f2b3a; border-color: #fff; }
+body.pt-capture-mode #wb-paper { cursor: crosshair; }

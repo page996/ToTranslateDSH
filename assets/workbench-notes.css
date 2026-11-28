@@ -1,0 +1,492 @@
+/*!
+ * PT-08 (U1) — notes conversation streamline styles.
+ *
+ * Loaded after workbench.css by workbench.html. Workbench.css keeps the layout
+ * primitives (pane/composer/bubbles); this file owns the notes-stream chrome:
+ * the per-turn briefing card (task briefing + collapsed process events), the
+ * todo dock, skill chip tweaks, present-file cards and the composer autosize
+ * contract.
+ * Every value is a plain CSS value; all content text is written by JS through
+ * textContent (no data-driven selectors).
+ */
+
+/* --------------------------------------------------- composer autosize (issue 3) */
+/* JS computes the pixel height and the exact max-height (min(40vh, 360px)); the
+ * stylesheet only provides the pre-JS fallback and kills the manual resize
+ * handle so the two sizing models cannot fight. */
+.notes-composer textarea#wb-notes-input {
+  resize: none;
+  min-height: 38px;
+  max-height: min(40vh, 360px);
+  overflow-y: hidden;
+}
+
+/* ------------------------------------------- briefing host (PT-10 §4.5) */
+/* The pinned container only hosts the in-progress briefing; the card itself
+ * owns every visual (no blue status text line any more). */
+.notes-run-status {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+}
+.notes-run-status[hidden] { display: none; }
+.notes-run-status > .note-brief { width: 100%; }
+
+/* --------------------------------------------------------- todo dock (issue 4) */
+.notes-todo {
+  flex: none;
+  margin: 0 8px 4px;
+  border: 1px solid var(--wb-border, #d9dde3);
+  border-radius: 7px;
+  background: #fbfcfe;
+  overflow: hidden;
+}
+.notes-todo[hidden] { display: none; }
+.notes-todo-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  color: #33404e;
+  text-align: left;
+  cursor: pointer;
+}
+.notes-todo-head:hover { background: #f2f6fb; }
+.notes-todo-head:focus-visible { outline: 2px solid #9db8dd; outline-offset: -2px; }
+.notes-todo-title { flex: none; font-weight: 600; }
+.notes-todo-counts {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wb-muted, #6a7280);
+  font-size: 10.5px;
+}
+.notes-todo-caret { flex: none; font-size: 10px; color: var(--wb-muted, #6a7280); }
+.notes-todo[data-collapsed="false"] .notes-todo-caret { /* expanded: caret up */ }
+.notes-todo-list {
+  margin: 0;
+  padding: 1px 8px 5px;
+  list-style: none;
+  /* Contract §4.3: <= 6 rows are visible; more scroll inside the dock. */
+  max-height: calc(6 * 21px + 2px);
+  overflow-y: auto;
+}
+.notes-todo-list[hidden] { display: none; }
+.notes-todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #3d4a58;
+  overflow-wrap: anywhere;
+}
+.notes-todo-dot {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.notes-todo-item[data-status="pending"] .notes-todo-dot { color: #9aa5b1; }
+.notes-todo-item[data-status="in_progress"] { color: #1f4f86; font-weight: 600; }
+.notes-todo-item[data-status="in_progress"] .notes-todo-dot { color: #2f6fbf; }
+.notes-todo-item[data-status="completed"] { color: #6a7280; }
+.notes-todo-item[data-status="completed"] .notes-todo-text { text-decoration: line-through; text-decoration-color: #c3cbd5; }
+.notes-todo-item[data-status="completed"] .notes-todo-dot { color: #2f7a4e; }
+
+/* ------------------------------------- briefing card (PT-10 §4.1-§4.4) */
+.note-brief {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid #e3e9f0;
+  border-radius: 8px;
+  background: #fbfcfe;
+  overflow: hidden;
+}
+.note-brief[data-state="failed"] { border-color: #f0c9c9; background: #fdf7f7; }
+.note-brief-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #3d4a58;
+}
+.note-brief-state-icon { flex: none; font-size: 11px; line-height: 1; color: var(--wb-muted, #6a7280); }
+.note-brief[data-state="running"] .note-brief-state-icon {
+  color: #2f6fbf;
+  animation: pt-note-pulse 1.1s ease-in-out infinite;
+}
+.note-brief[data-state="done"] .note-brief-state-icon { color: #2f7a4e; }
+.note-brief[data-state="stopped"] .note-brief-state-icon { color: #8c6a2f; }
+.note-brief[data-state="failed"] .note-brief-state-icon { color: #a33a3a; }
+.note-brief-label { flex: none; font-size: 10.5px; color: var(--wb-muted, #6a7280); }
+.note-brief-main {
+  flex: 1 1 96px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: #2f4d70;
+}
+.note-brief[data-state="running"] .note-brief-main { color: #1f4f86; }
+.note-brief-meta { flex: none; font-size: 10px; color: #8a94a3; }
+.note-brief-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 5px;
+  border: 1px solid #dde6f0;
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.6;
+  color: #24527d;
+  cursor: pointer;
+}
+.note-brief-toggle[hidden] { display: none; }
+.note-brief-toggle:hover { background: #eef4fb; }
+.note-brief-toggle:focus-visible { outline: 2px solid #9db8dd; outline-offset: 1px; }
+.note-brief-toggle-caret { font-size: 9px; }
+.note-brief-line {
+  padding: 0 8px 3px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #4a5566;
+  overflow-wrap: anywhere;
+}
+.note-brief-line[hidden] { display: none; }
+.note-brief-idea { color: #5c6a78; }
+.note-brief-next { color: #24527d; }
+.note-brief-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 5px 7px;
+  border-top: 1px dashed #e3e9f0;
+  /* §4.4: bounded height with an inner scrollbar (never fills the page). */
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
+}
+.note-brief-body[hidden] { display: none; }
+.note-brief-event {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #3d4a58;
+}
+.note-brief-event-icon { flex: none; font-size: 11px; line-height: 1.45; }
+.note-brief-event-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-brief-event-meta { flex: none; font-size: 10px; color: #8a94a3; }
+.note-brief-event[data-state="running"] .note-brief-event-meta { color: #2f6fbf; }
+.note-brief-event[data-state="stopped"] .note-brief-event-meta { color: #8c6a2f; }
+.note-brief-event[data-state="failed"] .note-brief-event-text,
+.note-brief-event[data-state="failed"] .note-brief-event-meta { color: #a33a3a; }
+.note-brief-event[data-state="failed"] .note-brief-event-text { white-space: normal; overflow-wrap: anywhere; }
+@keyframes pt-note-pulse {
+  0%, 100% { transform: scale(.7); opacity: .35; }
+  50% { transform: scale(1); opacity: .9; }
+}
+
+/* ------------------------------------------------ present / files cards (issue 2) */
+.note-files {
+  align-self: stretch;
+  border: 1px solid #e3e9f0;
+  border-radius: 8px;
+  background: #fbfcfe;
+  padding: 5px 7px;
+}
+.note-files-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.note-files-title { flex: 1; min-width: 0; font-size: 11px; font-weight: 600; color: #33404e; }
+.note-files-more {
+  flex: none;
+  font: inherit;
+  font-size: 10.5px;
+  border: 1px solid #d9e2ec;
+  border-radius: 5px;
+  background: #fff;
+  color: #24527d;
+  padding: 1px 7px;
+  cursor: pointer;
+}
+.note-files-more:hover { background: #eef4fb; }
+.note-files-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 5px;
+  margin-top: 5px;
+}
+.note-files-grid[data-single="true"] { grid-template-columns: 1fr; }
+.note-files-grid[hidden] { display: none; }
+.note-file-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid #dde6f0;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.note-file-card:hover { background: #f2f7fd; border-color: #c6d8ea; }
+.note-file-card:focus-visible { outline: 2px solid #9db8dd; outline-offset: 0; }
+.note-file-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #24527d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-file-desc {
+  font-size: 10px;
+  color: var(--wb-muted, #6a7280);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-file-hint { font-size: 9.5px; color: #9aa5b1; }
+
+/* -------------------------------------------------------------- misc rows */
+.note-notice {
+  align-self: stretch;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  background: #f7f9fc;
+  color: #5c6a78;
+}
+.note-notice[data-kind="error"] { background: #fdf0f0; border: 1px solid #f0c2c2; color: #8c2f2f; }
+.note-notice[data-kind="warn"] { background: #fff7e8; color: #8c5a12; }
+.note-artifacts {
+  align-self: stretch;
+  border: 1px solid #e7ecf3;
+  border-radius: 7px;
+  background: #fbfcfe;
+  overflow: hidden;
+}
+.note-artifacts-head {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  color: #4a5566;
+  text-align: left;
+  cursor: pointer;
+}
+.note-artifacts-head:hover { background: #f1f6fc; }
+.note-artifacts-list {
+  margin: 0;
+  padding: 0 8px 5px;
+  list-style: none;
+  font-size: 10.5px;
+  color: #5c6a78;
+  overflow-wrap: anywhere;
+}
+.note-artifacts-list[hidden] { display: none; }
+
+/* -------------------------------------------------- skill chip density (issue 2) */
+.note-skill-chip .skill-chip-head[aria-expanded="true"] { background: #e8f1fb; }
+.note-skill-chip .skill-chip-label { font-size: 10.8px; }
+.note-skill-chip .skill-chip-toggle {
+  width: 12px;
+  text-align: center;
+  color: #24527d;
+}
+.note-skill-chip .skill-chip-text { max-height: 40vh; }
+
+/* --------------------------------------------------- composer skill picker row */
+.notes-skill-row { align-items: flex-start; }
+.notes-skill-row[hidden] { display: none; }
+.notes-skill-picker { flex: 1; min-width: 0; }
+.notes-skill-picker .ptsp { max-width: 100%; }
+.notes-skill-picker .ptsp-button { width: 100%; }
+.notes-skill-picker .ptsp-label {
+  font-size: 10.5px;
+  color: var(--wb-muted, #6a7280);
+}
+/* The picker panel floats over the composer: keep it above the chat content. */
+.notes-skill-picker .ptsp-panel { z-index: 30; }
+
+/* --------------------------------------------------- skills dock multiselect */
+/* The dock picker renders its own absolute panel (U3 module CSS is frozen), so
+ * the preview block must let that panel escape instead of clipping it. The
+ * preview text itself is bounded by its own max-height/scroll. */
+.skills-preview { overflow: visible; }
+.skills-preview-picker { flex: 1; min-width: 140px; }
+.skills-preview-picker .ptsp { max-width: 100%; }
+.skills-preview-picker .ptsp-label { display: none; }
+.skills-preview-selection {
+  font-size: 10.5px;
+  color: var(--wb-muted, #6a7280);
+  overflow-wrap: anywhere;
+}
+.skills-preview-head .ptsp-panel { z-index: 30; }
+
+/* ------------------------------------------------------ graph view host (issue 1) */
+.graph-view-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.graph-view-host > .pt-gv { flex: 1; min-height: 0; height: 100%; }
+.graph-view-host .graph-view-fallback {
+  padding: 10px;
+  font-size: 11.5px;
+  color: var(--wb-muted, #6a7280);
+}
+
+/* ------------------------------------------------- reflow (narrow sidebar) */
+@media (max-width: 720px) {
+  .note-files-grid { grid-template-columns: 1fr; }
+}
+
+/* ==========================================================================
+ * PT-15 §4.6: rich assistant text — clickable links and reference chips.
+ *
+ * Assistant bubbles keep `white-space: pre-wrap`, so every chip is inline-flex
+ * and must never introduce a line break of its own. Chips carry data-ref so the
+ * kind is testable in the DOM without reading model text.
+ * ========================================================================== */
+.note-msg.assistant .note-link {
+  color: #24527d;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.note-msg.assistant .note-link:hover { color: #17395b; background: #eef4fb; border-radius: 3px; }
+.note-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 1px;
+  padding: 0 5px;
+  border: 1px solid #cdddeb;
+  border-radius: 999px;
+  background: #eef4fb;
+  color: #24527d;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.7;
+  vertical-align: baseline;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.note-ref:hover { background: #e2eefb; border-color: #b9d2ea; }
+.note-ref:focus-visible { outline: 2px solid #9db8dd; outline-offset: 1px; }
+.note-ref[data-ref="evidence"] { border-color: #e2d3a2; background: #fff9e6; color: #7a5a00; }
+.note-ref[data-ref="evidence"]:hover { background: #fff3cf; }
+.note-ref[data-ref="block"] { border-color: #cfe0d2; background: #f0f9f1; color: #1f6b35; }
+.note-ref[data-ref="file"] { border-color: #d9c9e8; background: #f6f0fc; color: #5b3f86; }
+.note-ref[data-ref="note"] { border-color: #e2c9c9; background: #fdf3f3; color: #8c2f2f; }
+.note-ref-icon { font-size: 10px; line-height: 1; }
+
+/* ==========================================================================
+ * PT-15 §4.6: composer attachments (multi-file input)
+ * ========================================================================== */
+.notes-attach-row { flex: none; min-width: 0; }
+.notes-attach-row[hidden] { display: none; }
+.notes-attach-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0; }
+.note-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1px 4px 1px 5px;
+  border: 1px solid #d9e2ec;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 10.5px;
+  color: #33404e;
+}
+.note-attach-chip[data-status="uploading"] { border-color: #c6d8ea; background: #f2f7fd; color: #24527d; }
+.note-attach-chip[data-status="error"] { border-color: #f0c2c2; background: #fdf0f0; color: #8c2f2f; }
+.note-attach-chip[data-status="queued"] { color: var(--wb-muted, #6a7280); }
+.note-attach-chip[hidden] { display: none; }
+.note-attach-icon { flex: none; font-size: 10px; }
+.note-attach-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+.note-attach-name:hover { color: #1f4f86; }
+.note-attach-size { flex: none; color: #8a94a3; }
+.note-attach-remove {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8a94a3;
+  font: inherit;
+  font-size: 12px;
+  line-height: 14px;
+  cursor: pointer;
+}
+.note-attach-remove:hover { background: #f0c2c2; color: #8c2f2f; }
+.notes-attach-status { min-height: 0; font-size: 10.5px; color: var(--wb-muted, #6a7280); }
+.notes-attach-status:empty { display: none; }
+.notes-attach-status[data-kind="error"] { color: #8c2f2f; }
+.notes-attach-status[data-kind="warn"] { color: #8c5a12; }
+.notes-composer.drag-over {
+  outline: 2px dashed #2f6fbf;
+  outline-offset: -3px;
+  background: #f2f7fd;
+}
+.note-user-files { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.note-user-files .note-attach-chip { background: #fff; }
+
+/* Present-file cards: preview affordance + collapsed grid (existing classes kept). */
+.note-file-card[data-preview="true"] .note-file-hint { color: #24527d; }
+.note-file-card[data-preview="false"] .note-file-hint { color: #8c5a12; }

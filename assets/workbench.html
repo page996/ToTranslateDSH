@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>论文工作台</title>
+  <link rel="stylesheet" href="./workbench.css?v=20261128-pt15">
+  <link rel="stylesheet" href="./workbench-notes.css?v=20261128-pt15">
+  <link rel="stylesheet" href="./compare.css?v=20261128-pt15">
+  <link rel="stylesheet" href="./skill-picker.css?v=20261128-pt15">
+  <link rel="stylesheet" href="./graph-view.css?v=20261128-pt15">
+  <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css?v=20261128-pt15">
+  <link rel="stylesheet" href="./doc-reader.css?v=20261128-pt15">
+</head>
+<body>
+  <div id="app">
+    <header id="wb-bar">
+      <div class="wb-left">
+        <span class="wb-logo" aria-hidden="true">📄</span>
+        <div class="wb-title">
+          <span id="wb-name">论文工作台</span>
+          <span id="wb-sub"></span>
+        </div>
+        <span id="wb-badge" class="badge" hidden></span>
+      </div>
+      <div class="wb-actions">
+        <button id="wb-compare-toggle" type="button" aria-pressed="true" title="对照阅读开关">对照</button>
+        <label class="zoom" title="源文字号缩放">源
+          <input id="wb-zoom-src" type="range" min="60" max="240" step="10" value="100" aria-label="源文字号缩放">
+          <span id="wb-zoom-src-val">100%</span>
+        </label>
+        <label class="zoom" title="译文字号缩放">译
+          <input id="wb-zoom-tgt" type="range" min="60" max="240" step="10" value="100" aria-label="译文字号缩放">
+          <span id="wb-zoom-tgt-val">100%</span>
+        </label>
+        <span class="wb-sep" aria-hidden="true"></span>
+        <!-- WORKBENCH-UX-03: explicit sidebar expand/collapse control. The label
+             and aria-expanded flip with the persisted state; it is the always
+             visible way back when the sidebar is collapsed. -->
+        <button id="wb-sidebar-toggle" type="button" aria-expanded="true" aria-controls="wb-notes-pane" title="收起侧栏">收起侧栏</button>
+        <button id="wb-refresh" type="button" title="重新加载论文">刷新</button>
+        <button id="wb-back" type="button" title="返回论文" hidden>返回论文</button>
+        <button id="wb-translate" type="button" title="开始翻译这篇论文">翻译这篇</button>
+        <button id="wb-file" type="button" title="文档工作文件夹：浏览/上传/删除/预览">文件</button>
+        <button id="wb-notes" type="button" title="随笔侧栏（B4 批次）" disabled>随笔</button>
+      </div>
+    </header>
+    <div id="wb-notice" hidden></div>
+    <main id="wb-main" class="no-anim">
+      <section id="wb-paper" aria-label="论文">
+        <!-- Contract §1: running jobs only show progress here; the compare view is
+             never mounted until the job is completed and translationReady. -->
+        <div id="wb-progress" hidden aria-live="polite">
+          <span class="wb-progress-label" id="wb-progress-text"></span>
+          <span class="wb-progress-track" aria-hidden="true"><span id="wb-progress-bar"></span></span>
+        </div>
+        <iframe id="wb-frame" title="论文内容" hidden></iframe>
+        <div id="wb-compare" hidden aria-label="双语对照"></div>
+        <div id="wb-empty">
+          <h2 id="wb-empty-title">正在加载论文…</h2>
+          <p id="wb-empty-text"></p>
+          <button id="wb-empty-action" type="button" hidden></button>
+        </div>
+      </section>
+      <div id="wb-splitter" role="separator" aria-orientation="vertical" aria-label="调整随笔侧栏宽度" tabindex="0"></div>
+      <aside id="wb-notes-pane" aria-label="文档侧栏">
+        <div class="pane-head pane-tabs" role="tablist">
+          <button id="wb-tab-files" type="button" class="pane-tab active" role="tab" aria-selected="true">文件</button>
+          <button id="wb-tab-notes" type="button" class="pane-tab" role="tab" aria-selected="false">随笔</button>
+          <button id="wb-tab-graph" type="button" class="pane-tab" role="tab" aria-selected="false">图</button>
+          <button id="wb-tab-evidence" type="button" class="pane-tab" role="tab" aria-selected="false">证据</button>
+          <button id="wb-tab-skills" type="button" class="pane-tab" role="tab" aria-selected="false">技能</button>
+          <span class="spacer"></span>
+          <button id="wb-files-up" type="button" class="pane-btn" title="上一级">↑</button>
+          <button id="wb-files-refresh" type="button" class="pane-btn" title="刷新">⟳</button>
+        </div>
+        <div id="wb-files-panel" class="pane-panel">
+          <div class="file-toolbar">
+            <span id="wb-files-path" class="files-path" title="当前目录">/</span>
+            <label class="pane-btn upload" title="上传文件到当前目录">
+              上传
+              <input id="wb-files-upload" type="file" multiple hidden>
+            </label>
+            <button id="wb-files-newdir" type="button" class="pane-btn" title="新建文件夹">新建文件夹</button>
+          </div>
+          <div id="wb-files-list" class="files-list" aria-live="polite"></div>
+          <div class="output-block">
+            <div class="output-head">完整成稿</div>
+            <div id="wb-output-list" class="output-list"></div>
+          </div>
+        </div>
+        <div id="wb-notes-panel" class="pane-panel" hidden>
+          <div class="notes-toolbar">
+            <button id="wb-notes-new" type="button" class="pane-btn">新建随笔</button>
+            <button id="wb-notes-refresh" type="button" class="pane-btn" title="刷新随笔树">⟳</button>
+            <button id="wb-notes-graph-toggle" type="button" class="pane-btn" aria-pressed="true" aria-controls="wb-notes-graph-pane" title="展开/收起图谱面板">图谱</button>
+            <span id="wb-notes-status" class="notes-status"></span>
+          </div>
+          <!-- PT-15 §4.4: chat and graph are side by side. The graph panel is
+               draggable (320-520px, persisted as pt.notesGraphWidth), collapsible
+               and degrades to an overlay drawer when the pane is narrow. The
+               compact graph itself is window.PTGraphConsole (graph-ops); the
+               historical PTGraphView compact mode is the degraded fallback. -->
+          <div id="wb-notes-split" class="notes-split">
+            <div class="notes-chat">
+              <div id="wb-notes-node-title" class="notes-node-title">选择一个随笔节点</div>
+              <!-- PT-10 §4.5: chat log. History and finished live turns each contain
+                   at most one div.note-brief (task briefing) per turn. -->
+              <div id="wb-notes-chat-log" class="notes-chat-log"></div>
+              <!-- PT-10 §4.5: live briefing host. While a turn runs it holds the
+                   in-progress div.note-brief; at turn end the card moves into the
+                   chat log above and this host is emptied + hidden. Keep role="status"
+                   but turn the atomic container live region off: the 1s elapsed meta
+                   lives outside it and only the briefing status text is polite. -->
+              <div id="wb-notes-run-status" class="notes-run-status" role="status" aria-live="off" hidden></div>
+              <div id="wb-notes-selection" class="notes-selection" hidden></div>
+              <!-- PT-10 §4.6: Todo dock above the composer (PT-08 data, unchanged). -->
+              <section id="wb-notes-todo-dock" class="notes-todo" aria-label="任务" hidden>
+                <button id="wb-notes-todo-head" type="button" class="notes-todo-head" aria-expanded="true" aria-controls="wb-notes-todo-list">
+                  <span class="notes-todo-title">任务</span>
+                  <span id="wb-notes-todo-counts" class="notes-todo-counts"></span>
+                  <span class="notes-todo-caret" aria-hidden="true">▾</span>
+                </button>
+                <ul id="wb-notes-todo-list" class="notes-todo-list"></ul>
+              </section>
+              <div id="wb-notes-composer" class="notes-composer">
+                <div class="notes-mode" role="group" aria-label="随笔模式">
+                  <span class="notes-mode-label">模式</span>
+                  <button id="wb-note-mode-chat" type="button" class="mode-btn active" aria-pressed="true">对话</button>
+                  <button id="wb-note-mode-code" type="button" class="mode-btn" aria-pressed="false">代码</button>
+                  <span id="wb-note-mode-hint" class="notes-mode-hint"></span>
+                </div>
+                <!-- PT-08 §C3 issue 5: multi-select workflow-skill picker (window.PTSkillPicker). -->
+                <div id="wb-note-skill-row" class="notes-skill-row" hidden>
+                  <div id="wb-note-skill-picker" class="notes-skill-picker"></div>
+                </div>
+                <!-- PT-15 §4.6: multi-file attachments. The hidden input carries
+                     `multiple`; dropping files on the composer does the same. -->
+                <div id="wb-notes-attach-row" class="notes-attach-row" hidden>
+                  <div id="wb-notes-attach-chips" class="notes-attach-chips" aria-live="polite"></div>
+                </div>
+                <textarea id="wb-notes-input" rows="2" placeholder="输入消息；Enter 发送，Shift+Enter 换行"></textarea>
+                <div class="notes-actions">
+                  <button id="wb-notes-attach" type="button" class="pane-btn" title="添加附件（可多选，也可拖拽文件到输入框）">附件</button>
+                  <input id="wb-notes-attach-input" type="file" multiple hidden>
+                  <button id="wb-notes-send" type="button" class="pane-btn primary">发送</button>
+                  <button id="wb-notes-stop" type="button" class="pane-btn" hidden>停止</button>
+                  <button id="wb-notes-harness" type="button" class="pane-btn" title="在 DeepSeek Harness 中打开这个会话">在 Harness 打开</button>
+                </div>
+                <div id="wb-notes-attach-status" class="notes-attach-status" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+            <div id="wb-notes-graph-resizer" class="notes-graph-resizer" role="separator" aria-orientation="vertical" aria-label="调整图谱面板宽度" tabindex="0" title="拖动调整图谱宽度（双击恢复默认）"></div>
+            <div id="wb-notes-graph-pane" class="notes-graph-panel" data-collapsed="false">
+              <div class="notes-graph-bar">
+                <span class="notes-graph-label">图谱</span>
+                <span id="wb-notes-graph-status" class="notes-status"></span>
+                <button id="wb-notes-graph-new" type="button" class="pane-btn" title="新建图谱节点（可设定提示词/原文框选）">新建节点</button>
+                <button id="wb-notes-graph-edge" type="button" class="pane-btn" title="连接两个节点">连接节点</button>
+                <button id="wb-notes-graph-refresh" type="button" class="pane-btn" title="刷新图谱">⟳</button>
+                <button id="wb-notes-graph-expand" type="button" class="pane-btn" title="展开到图 tab">展开</button>
+                <button id="wb-notes-graph-popout" type="button" class="pane-btn" title="在新窗口打开图谱">拉出</button>
+                <button id="wb-notes-graph-collapse" type="button" class="pane-btn" title="收起图谱面板">⟩</button>
+              </div>
+              <div id="wb-notes-graph" class="notes-graph-host" aria-label="随笔图谱"></div>
+            </div>
+          </div>
+        </div>
+        <div id="wb-graph-panel" class="pane-panel" hidden>
+          <div class="notes-toolbar">
+            <button id="wb-graph-refresh" type="button" class="pane-btn">刷新图</button>
+            <button id="wb-graph-export" type="button" class="pane-btn">导出</button>
+            <span id="wb-graph-summary" class="notes-status"></span>
+          </div>
+          <!-- PT-08 §C1/§C3 issue 1: window.PTGraphView mounts here (single full graph). -->
+          <div id="wb-graph-view" class="graph-view-host"></div>
+        </div>
+        <div id="wb-evidence-panel" class="pane-panel" hidden>
+          <div class="notes-toolbar">
+            <button id="wb-evidence-refresh" type="button" class="pane-btn">刷新证据</button>
+            <button id="wb-evidence-add" type="button" class="pane-btn">从选中添加</button>
+            <button id="wb-evidence-export" type="button" class="pane-btn">导出</button>
+            <span id="wb-evidence-summary" class="notes-status"></span>
+          </div>
+          <div class="file-toolbar">
+            <input id="wb-evidence-search" class="evidence-search" type="search" placeholder="搜索 id / 标题 / 标签 / 来源">
+          </div>
+          <div id="wb-evidence-list" class="graph-list" aria-live="polite"></div>
+          <div id="wb-evidence-detail" class="graph-detail">
+            <div class="file-empty">选择证据查看原文 / 来源 / 引用。</div>
+          </div>
+        </div>
+        <div id="wb-skills-panel" class="pane-panel" hidden>
+          <div class="notes-toolbar">
+            <button id="wb-skills-new" type="button" class="pane-btn">新建技能</button>
+            <button id="wb-skills-refresh" type="button" class="pane-btn" title="刷新技能库">⟳</button>
+            <button id="wb-skills-restore" type="button" class="pane-btn" title="把缺失的内置技能补回技能库">恢复内置</button>
+            <span id="wb-skills-status" class="notes-status"></span>
+          </div>
+          <div id="wb-skills-list" class="skills-list" aria-live="polite"></div>
+          <div class="skills-editor">
+            <div id="wb-skills-editor-empty" class="file-empty">选择一个技能进行编辑，或点「新建技能」。</div>
+            <form id="wb-skills-form" class="skills-form" hidden>
+              <div class="skills-field">
+                <label for="wb-skills-title">标题</label>
+                <input id="wb-skills-title" type="text" maxlength="120" autocomplete="off">
+              </div>
+              <div class="skills-field">
+                <label for="wb-skills-desc">描述</label>
+                <textarea id="wb-skills-desc" rows="2" maxlength="1000"></textarea>
+              </div>
+              <div class="skills-row">
+                <div class="skills-field">
+                  <label for="wb-skills-scope">类型</label>
+                  <select id="wb-skills-scope">
+                    <option value="workflow">流程（workflow · 仅代码模式注入）</option>
+                    <option value="base">基础（base · 两种模式都注入）</option>
+                  </select>
+                </div>
+                <label class="skills-enabled"><input id="wb-skills-enabled" type="checkbox"> 启用</label>
+                <span id="wb-skills-id" class="skills-id"></span>
+              </div>
+              <div class="skills-field">
+                <label for="wb-skills-content">技能正文</label>
+                <textarea id="wb-skills-content" rows="9" maxlength="200000" spellcheck="false"></textarea>
+              </div>
+              <div class="skills-form-actions">
+                <button id="wb-skills-save" type="button" class="pane-btn primary">保存</button>
+                <button id="wb-skills-delete" type="button" class="pane-btn danger" hidden>删除</button>
+                <span id="wb-skills-form-status" class="notes-status"></span>
+              </div>
+            </form>
+          </div>
+          <div class="skills-preview">
+            <div class="skills-preview-head">
+              <span class="skills-preview-title">注入预览</span>
+              <select id="wb-skills-preview-mode">
+                <option value="chat">对话模式</option>
+                <option value="code">代码模式</option>
+              </select>
+              <!-- PT-08 §C3 issue 5: dock multi-select drives POST /api/skills/preview {mode, skills}. -->
+              <div id="wb-skills-preview-picker" class="skills-preview-picker"></div>
+              <button id="wb-skills-preview-run" type="button" class="pane-btn">预览注入</button>
+              <span id="wb-skills-preview-bytes" class="notes-status"></span>
+            </div>
+            <div id="wb-skills-preview-meta" class="skills-preview-meta"></div>
+            <div id="wb-skills-preview-warn" class="skills-preview-warn" hidden></div>
+            <textarea id="wb-skills-preview-text" class="skills-preview-text" rows="8" readonly hidden></textarea>
+            <div id="wb-skills-preview-empty" class="file-empty">该模式没有可注入技能。</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+    <footer id="wb-status">
+      <span id="wb-status-text">正在初始化…</span>
+      <span id="wb-status-right"></span>
+    </footer>
+  </div>
+  <div id="wb-toast" role="status" aria-live="polite"></div>
+  <!-- PT-15 §4.6: in-window preview overlay for `present` file cards / [[file:]].
+       Content is built by workbench.js through DOM nodes (never innerHTML model
+       text); the overlay is hidden by default so it never intercepts clicks. -->
+  <div id="wb-note-preview" class="note-preview" role="dialog" aria-modal="true" aria-label="文件预览" hidden></div>
+  <!-- PT-15 §4.4: "capture a quote" mode banner shown while the graph console
+       waits for a `pt-compare-selection` detail (Esc cancels). -->
+  <div id="wb-capture-banner" class="wb-capture-banner" role="status" hidden>
+    <span class="wb-capture-icon" aria-hidden="true">⌖</span>
+    <span id="wb-capture-text" class="wb-capture-text"></span>
+    <button id="wb-capture-cancel" type="button" class="pane-btn">取消</button>
+  </div>
+  <script src="/paper-translator/assets/katex/katex.min.js?v=20261128-pt15"></script>
+  <!-- PT-06: shared continuous structured reader (dual independent panes). It must
+       load before the PTCompare compatibility adapter in compare.js. -->
+  <script src="./doc-reader.js?v=20261128-pt15"></script>
+  <script src="./compare.js?v=20261128-pt15"></script>
+  <!-- PT-15 §4.6: pure reference/file helpers (window.PTNotesRefs). -->
+  <script src="./notes-refs.js?v=20261128-pt15"></script>
+  <!-- PT-08 modules: self-contained UMD-ish globals used by workbench.js. -->
+  <script src="./skill-picker.js?v=20261128-pt15"></script>
+  <script src="./graph-view.js?v=20261128-pt15"></script>
+  <!-- PT-15 §4.4: graph console module (graph-ops). Absence is degraded by
+       workbench.js: the compact PTGraphView stays as the fallback surface. -->
+  <script src="./graph-console.js?v=20261128-pt15"></script>
+  <script src="./workbench.js?v=20261128-pt15"></script>
+</body>
+</html>
