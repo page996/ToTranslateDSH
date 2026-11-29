@@ -799,7 +799,9 @@ npm run ci              # 以上全部
   检查、`tools/test_platform.mjs`、严格 mocked 套件与卫生门禁）。`cross-platform` job 只证明平台分支
   与 mocked 套件——它不启动 DSH，也不运行 PyMuPDF 或 Chrome。
 - Release（`.github/workflows/release.yml`）在 `v*` tag 上运行（手动 dispatch 需指定已存在的 tag）：
-  校验 tag 等于 `v` + `package.json` 版本，运行 workflow 校验、`node --check`、`python -m py_compile`、
+  先在 `macos-latest` 上跑真实 macOS 工具链（`tools/ci/check-macos-toolchain.mjs`：环境探测 → 合成论文
+  提取 → 渲染器 → 与交付 PDF 完全相同的无头 Chrome 参数），通过后再校验 tag 等于
+  `v` + `package.json` 版本，运行 workflow 校验、`node --check`、`python -m py_compile`、
   严格 mocked 套件、卫生门禁与 tarball 审计，然后构建
   `dsh-paper-translator-<版本>-macos.tgz` 及其 SHA-256，并把两者上传到该 tag 的独立 **(macOS)**
   Release。release tag 必须是 `v` + 版本 + `-macos`，因此同一版本的 Windows release 不会被改动。

@@ -9,7 +9,8 @@
     "hygiene": "node tools/ci/check-repo-hygiene.mjs",
     "workflows": "node tools/ci/check-workflows.mjs",
     "pack:check": "npm pack --dry-run --json > pack.json && node tools/ci/check-pack-contents.mjs pack.json",
-    "ci": "npm run workflows && npm run hygiene && npm run test && npm run pack:check"
+    "ci": "npm run workflows && npm run hygiene && npm run test && npm run pack:check && npm run ci:macos",
+    "ci:macos": "node tools/ci/check-macos-toolchain.mjs"
   },
   "exports": {
     ".": "./index.js",

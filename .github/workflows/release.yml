@@ -28,8 +28,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A macOS release must be gated by a real macOS run: this job installs PyMuPDF
+  # on a macOS runner and exercises the plugin's own probe/extract/render plus the
+  # exact headless-Chrome argv used for the delivered PDF.
+  macos-toolchain:
+    name: macos-toolchain (real PyMuPDF + Chrome)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyMuPDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install 'PyMuPDF>=1.24,<2'
+
+      - name: Real macOS toolchain gate (probe, extract, render, Chrome PDF)
+        run: node tools/ci/check-macos-toolchain.mjs
+
   release:
     name: build and attach the macOS tarball
+    needs: macos-toolchain
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

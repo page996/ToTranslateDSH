@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `macos-*` carries the macOS adaptation of the current version; it releases
+    # through its own tag, so its pushes must run the same gates as main.
+    branches: [main, 'macos-*']
   pull_request:
   workflow_dispatch:
 
@@ -71,6 +73,47 @@ jobs:
           npm pack --dry-run --json > pack.json
           node tools/ci/check-pack-contents.mjs pack.json
           rm -f pack.json
+
+  # Real macOS toolchain gate: on a macOS runner this installs PyMuPDF, then runs
+  # the plugin's own env probe, extractor, renderer and the exact headless-Chrome
+  # argv used by lib/pipeline.js on a generated synthetic paper. The macOS
+  # adaptation branch is gated by this job, not only by mocked tests.
+  macos-toolchain:
+    name: macos-toolchain (real PyMuPDF + Chrome)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyMuPDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install 'PyMuPDF>=1.24,<2'
+
+      - name: Report the toolchain this runner has
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -c "import sys, pymupdf; print('python', sys.version.split()[0], 'pymupdf', pymupdf.__version__)"
+          ls -d "/Applications/Google Chrome.app" 2>/dev/null || echo "no Chrome bundle"
+
+      - name: Workflow YAML lint
+        run: node tools/ci/check-workflows.mjs
+
+      - name: Real macOS toolchain gate (probe, extract, render, Chrome PDF)
+        run: node tools/ci/check-macos-toolchain.mjs
 
   # PT-16: the plugin resolves local Python/Chrome installs and per-platform
   # paths, so the mocked suite must also run on the two non-Windows operating
