@@ -7,6 +7,7 @@
  */
 import { Readable } from 'node:stream';
 import { spawn as spawnProcess } from 'node:child_process';
+import { constants as fsConstants } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -35,6 +36,41 @@ const {
 
 function makeCollected() {
   return { chunks: [], readFrom() { return { text: Buffer.concat(this.chunks).toString('utf8'), nextOffset: 0, lossy: false }; } };
+}
+
+/**
+ * Resolve a command the way the Host's subprocess service does: an absolute
+ * path must be an existing file, a bare name is looked up on PATH (with PATHEXT
+ * on Windows). Returning every candidate unconditionally made this test spawn
+ * `python`, which does not exist on macOS, and the missing executable crashed
+ * the process instead of letting discovery fall through to `python3`.
+ */
+async function resolveExecutableLikeHost(value) {
+  const text = String(value ?? '').trim();
+  if (!text) throw new Error('empty executable');
+  if (path.isAbsolute(text)) {
+    const stat = await fsp.stat(text);
+    if (!stat.isFile()) throw new Error(`${text} is not a file`);
+    return text;
+  }
+  const exts = process.platform === 'win32'
+    ? String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+    : [''];
+  const dirs = String(process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${text}${ext}`);
+      try {
+        const stat = await fsp.stat(candidate);
+        if (!stat.isFile()) continue;
+        await fsp.access(candidate, fsConstants.X_OK);
+        return candidate;
+      } catch {
+        /* try the next candidate */
+      }
+    }
+  }
+  throw new Error(`${text} is not on PATH`);
 }
 
 // T5 contract §3: the mocked glossary lists 12 key terms; the host must keep all
@@ -150,14 +186,23 @@ const ctx = {
     },
   },
   subprocess: {
-    async resolveExecutable(value) { return value; },
+    resolveExecutable: resolveExecutableLikeHost,
     spawn(spec) {
       const stdout = makeCollected();
       const stderr = makeCollected();
-      // The sandboxed shell cannot create piped stdio; the real Host uses
-      // ctx.subprocess. For this local test, inherit I/O and use empty readers.
-      const child = spawnProcess(spec.argv[0], spec.argv.slice(1), { cwd: spec.cwd, stdio: ['ignore', 'ignore', 'ignore'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
-      const done = new Promise((resolve) => child.on('close', (code) => resolve({ exitCode: code, signal: null })));
+      const child = spawnProcess(spec.argv[0], spec.argv.slice(1), {
+        cwd: spec.cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
+      });
+      child.stdout.on('data', (chunk) => stdout.chunks.push(chunk));
+      child.stderr.on('data', (chunk) => stderr.chunks.push(chunk));
+      // A missing executable must surface as a failed command, not an unhandled
+      // 'error' event that kills the whole test process.
+      const done = new Promise((resolve) => {
+        child.on('close', (code) => resolve({ exitCode: code, signal: null }));
+        child.on('error', (error) => resolve({ exitCode: 127, signal: null, error: String(error?.message ?? error) }));
+      });
       if (spec.signal) spec.signal.addEventListener('abort', () => child.kill(), { once: true });
       return {
         stdout: child.stdout,

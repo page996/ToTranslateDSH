@@ -798,15 +798,25 @@ npm run ci              # 以上全部
   在 `ubuntu-latest` / `macos-latest` / `windows-latest` 上跑 Node 22 + Python 3.12（同样的静态
   检查、`tools/test_platform.mjs`、严格 mocked 套件与卫生门禁）。`cross-platform` job 只证明平台分支
   与 mocked 套件——它不启动 DSH，也不运行 PyMuPDF 或 Chrome。
+- Release（`.github/workflows/release.yml`）在 `v*` tag 上运行（手动 dispatch 需指定已存在的 tag）：
+  校验 tag 等于 `v` + `package.json` 版本，运行 workflow 校验、`node --check`、`python -m py_compile`、
+  严格 mocked 套件、卫生门禁与 tarball 审计，然后构建
+  `dsh-paper-translator-<版本>-macos.tgz` 及其 SHA-256，并把两者上传到该 tag 的独立 **(macOS)**
+  Release。release tag 必须是 `v` + 版本 + `-macos`，因此同一版本的 Windows release 不会被改动。
 - 发布（`.github/workflows/publish.yml`）在 `v*` tag 上运行（手动 dispatch 也会跑检查，只有 `publish`
   输入字面为 `publish` 时才发布）：它校验 tag 等于 `v` + `package.json` 版本，运行同样的
   测试/卫生/pack 检查，然后用 `npm publish --provenance --access public` 发布。缺少 `NPM_TOKEN`
   密钥时会打印跳过提示并仍然成功；添加密钥后重跑即可发布。
-- **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用，因此每个 release 页面附带按平台命名的
-  可下载 tarball（例如 *dsh-paper-translator 1.12.0 (Windows)* 下的
-  `dsh-paper-translator-1.12.0-windows.tgz`）。release 标题和资产名都会注明平台；macOS 版在验证后
-  单独以 `(macOS)` release 发布，本版本不提供 Linux 构建。tarball 作为本地 DSH 包安装
-  （`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的本地路径安装），然后重载 DSH。
+- **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用；发布资产按“验证平台”标注：
+  版本 **1.12.0** 已有 **Windows** 版（`dsh-paper-translator-1.12.0-windows.tgz`，
+  *dsh-paper-translator 1.12.0 (Windows)*），该 release 保持不变。本 macOS 适配版保持**同一版本号**，
+  以独立的 **(macOS)** release 发布（`dsh-paper-translator-1.12.0-macos.tgz`，
+  *dsh-paper-translator 1.12.0 (macOS)*）。代码本身是纯 JavaScript 加 Python 脚本、无本地二进制；
+  差异只在本机运行时，插件每次启动都会实时探测。发布流程（`.github/workflows/release.yml`）在
+  `v*-macos` tag 上运行：校验 tag 为 `v` + `package.json` 版本 + `-macos`、跑 workflow/测试/卫生/pack
+  检查、构建 macOS tarball 并上传到它自己的 release；`publish.yml` 仍是（暂停的）npm 发布路径。
+  tarball 作为本地 DSH 包安装（`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的本地路径
+  安装），然后重载 DSH。本版本不提供 Linux 构建：Linux 未验证且不是维护目标。
 - `assets/reader-sample.json` 是**完全合成的演示样本**（两页虚构论文），供 `reader.html?mock=1`
   使用；不含任何真实出版物材料。仓库不包含用户论文、任务或随笔。
 - `tools/ci/check-repo-hygiene.mjs` 扫描已跟踪文件中的真实论文/任务痕迹、绝对本机路径与凭据；

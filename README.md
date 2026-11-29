@@ -20,19 +20,28 @@ Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requi
 
 ## Install
 
-Current **Windows** release: **1.12.0**. macOS will be published as a separate release after
-validation; there is no Linux build for this version.
+Current release: **1.12.0**. The code is platform-neutral plain JavaScript plus the Python scripts
+it spawns, but the published assets are labelled by the platform they were validated on: the
+already-published **Windows** release (`dsh-paper-translator-1.12.0-windows.tgz`) is unchanged, and
+this macOS adaptation ships the **same version number** as a separate `(macOS)` release
+(`dsh-paper-translator-1.12.0-macos.tgz`). What is platform-specific is the local runtime, and the
+plugin detects it on every start instead of bundling or hardcoding it. See
+[Platforms](#platforms) for the evidence level of each platform.
 
 Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-1. Download `dsh-paper-translator-1.12.0-windows.tgz` from the
-   [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
+1. macOS: download `dsh-paper-translator-1.12.0-macos.tgz` from the **(macOS)** release on the
+   [releases page](https://github.com/page996/ToTranslateDSH/releases). Windows: the existing
+   `dsh-paper-translator-1.12.0-windows.tgz` from its own release is unchanged.
 2. Install it as a local DSH package, for example:
    ```bash
    dsh plugin --profile <name> add <path-to-tgz>
    ```
    or use the local-path install in the DSH Plugins page.
-3. Reload DSH.
+3. Reload DSH (or reopen the plugin page) and open the plugin's **Environment** tab. Every start
+   re-checks Python, PyMuPDF and the Chromium-family browser; missing items are installed from that
+   panel with one click, so a machine that never had a Python development setup is walked through it
+   instead of failing at the first translation.
 
 The package is named `@page996/dsh-paper-translator`; npm registry publishing is paused for now.
 
@@ -119,14 +128,16 @@ model, reasoning tier, four context budgets and turn timeout), plus provider **A
 | Platform | Status | Evidence |
 |---|---|---|
 | Windows | **Verified** | Full pipeline on the maintainer machine: DSH host, Python/PyMuPDF extraction, headless-Chrome PDF. |
-| macOS | **Pending real verification** | Platform code paths are unit-tested and the mocked suite runs on `macos-latest` in CI; a real DSH + PyMuPDF + Chrome run awaits user verification. |
+| macOS | **Verified (1.12.0)** | Real DSH Desktop host (arm64): live environment check found the local Python and Chrome, the full extract → translate → render → PDF pipeline passed with a real PyMuPDF extraction and a headless-Chrome PDF, and the mocked suite plus platform assertions pass on the same machine. |
 | Linux | **Unverified, not maintained** | Not tested in this release and currently not a maintenance target. The platform detection code and the mocked `ubuntu-latest` CI branch are retained, but CI proves branches only, not a real run. |
 
-The plugin runs on local Python 3.8+ (3.10+ recommended) and a Chromium-family browser for PDF
-output (without a browser only HTML and Markdown are produced). The private virtual environment uses
-`Scripts\python.exe` on Windows and `bin/python` on macOS/Linux. See
-[docs/PLATFORMS.md](docs/PLATFORMS.md) for discovery order, common install locations and how to
-report macOS evidence.
+The plugin runs on a local Python 3.8+ interpreter (the floor is enforced and reported in the
+Environment panel; 3.10+ recommended) and a Chromium-family browser for PDF output (without a browser
+only HTML and Markdown are produced). The private virtual environment uses `Scripts\python.exe` on
+Windows and `bin/python` on macOS/Linux. Nothing about the machine is compiled in: the interpreter,
+the browser and the workspace are discovered per host and per start. See
+[docs/PLATFORMS.md](docs/PLATFORMS.md) for discovery order, common install locations and
+troubleshooting.
 
 ## Documentation
 

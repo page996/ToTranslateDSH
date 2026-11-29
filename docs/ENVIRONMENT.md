@@ -43,11 +43,20 @@ pip 始终以 `<python> -m pip install …` 的形式调用（不是直接调用
 macOS/Linux 的 `bin/python` 可以直接使用。用户也可以改用已有的 Python 解释器（即“使用我已安装的
 Python”），或指定一个自定义目录作为安装目标。安装时只安装缺失的包；已经满足的依赖不会被重复安装。
 
+**macOS 签名说明**：若基础解释器位于某个 `.app` 包内（例如 DSH Desktop 自带运行时），该二进制带
+hardened runtime 与应用 Team ID 签名，加载 pip 安装的扩展模块（PyMuPDF 的 `.so`）时会报 “different
+Team IDs” 而失败。此时插件会用 `--copies` 创建虚拟环境，并对**私有副本**执行
+`codesign --force --sign -` 做 ad-hoc 重签名；只改动私有 venv，不修改已安装的应用。重签名失败会写进
+安装日志，并给出解释器路径便于排查。
+
 ### Python 解释器探测顺序
 
 1. 配置项 `pythonPath`（显式指定时优先）。
 2. `PATH` 中的命令：Windows 为 `py`、`python`；macOS/Linux 为 `python3`、`python`。
-3. 各平台常见安装位置（通用候选，不是穷举）：
+3. DSH Desktop 自带运行时（实时探测 `DSH_PRIMARY_RUNTIME` / Electron 的 resources 路径，
+   即 `<runtime>/dependencies/python/bin/python3`）：干净 Mac 上唯一必然存在的解释器，
+   因此排在固定安装位置之前。
+4. 各平台常见安装位置（通用候选，不是穷举）：
    - **Windows**：`%LOCALAPPDATA%\Programs\Python\Python3*`、`%ProgramFiles%\Python\Python3*`
      （版本号倒序），以及 `C:\Python313` … `C:\Python310`。
    - **macOS**：`/opt/homebrew/bin/python3`（Apple Silicon Homebrew）、`/usr/local/bin/python3`
@@ -56,7 +65,10 @@ Python”），或指定一个自定义目录作为安装目标。安装时只�
      `/Library/Frameworks/Python.framework/Versions/3.13|3.12|3.11/bin/python3`。
    - **Linux**：`/usr/bin/python3`、`/usr/local/bin/python3`、`/bin/python3`，以及版本化的
      `/usr/bin/python3.13|3.12|3.11|3.10`。
-4. 最后回退到插件自建的虚拟环境。
+5. 最后回退到插件自建的虚拟环境。
+
+macOS 上若未安装 Command Line Tools，`/usr/bin/python3` 是 Apple 的垫片（运行会弹出安装对话框），
+插件会跳过它继续探测可用解释器；最低版本 3.8 会被校验，过旧版本直接判定为缺项并给出可操作提示。
 
 ### Chromium 浏览器探测顺序
 
@@ -124,10 +136,14 @@ Python”），或指定一个自定义目录作为安装目标。安装时只�
 
 ### 字体（PDF 回退渲染）
 
-渲染器的字体回退会查找 Windows 字体目录、Linux 的 noto/arphic 字体目录与 `~/.fonts`、
-`~/.local/share/fonts`，以及 macOS 的 `/System/Library/Fonts` 与 `/Library/Fonts`。不同发行版的字体
-目录并不完全一致；如果 PDF 中出现 CJK 方框，建议安装 Noto CJK 字体（例如 Debian/Ubuntu 的
-`fonts-noto-cjk`）后重试。
+最终交付的 PDF 由 Chromium 打印，CJK 字体来自系统：macOS 走 `Songti SC` / `PingFang SC` /
+`Hiragino Sans GB`，Windows 走 `Microsoft YaHei` / `SimSun`，Linux 走 Noto CJK。**回退** PDF
+（Chromium 不可用时由 PyMuPDF 生成）会嵌一个真实 CJK 字体文件：优先 Noto Serif SC，其次平台自带字体。
+查找目录包括 Windows 字体目录、Linux 的 noto/arphic 目录、`/opt/homebrew/share/fonts`、
+`/usr/local/share/fonts`，以及 macOS 的 `/System/Library/Fonts`、`/System/Library/Fonts/Supplemental`
+（`Songti.ttc`、`Arial Unicode.ttf` 在这里）、`/Library/Fonts` 与 `~/Library/Fonts`。候选字体在嵌入前
+会用 PyMuPDF 校验一次，无法嵌入的文件（例如某些系统的 `Songti.ttc`）会被跳过并记录警告；如果 PDF 中
+出现 CJK 方框，安装 Noto CJK（例如 Debian/Ubuntu 的 `fonts-noto-cjk`）后重试。
 
 ### `cordis.patch.yml` 覆盖项（全部可选）
 
@@ -194,11 +210,21 @@ POSIX `bin/python` layout works unchanged. The user may instead use an existing 
 the Python I already have") or choose a custom directory as the install target. Only missing
 packages are installed; already-satisfied dependencies are never reinstalled.
 
+**macOS signing note**: when the base interpreter lives inside an `.app` bundle (for example the
+runtime shipped with DSH Desktop) it is signed with the app's Team ID under the hardened runtime, and
+loading a pip-installed extension module (PyMuPDF's `.so`) fails with "different Team IDs". The panel
+then creates the virtual environment with `--copies` and ad-hoc re-signs the **private copy**
+(`codesign --force --sign -`); only the private venv is touched, never the installed application. A
+failed re-sign is written to the install log together with the interpreter path.
+
 ### Python discovery order
 
 1. The `pythonPath` config value, when set.
 2. PATH commands: `py`, `python` on Windows; `python3`, `python` on macOS/Linux.
-3. Common install locations (reference, not exhaustive):
+3. The runtime shipped with DSH Desktop (detected live from `DSH_PRIMARY_RUNTIME` / Electron's
+   resources path: `<runtime>/dependencies/python/bin/python3`) — the one interpreter a clean Mac
+   always has, so it ranks before the fixed install locations.
+4. Common install locations (reference, not exhaustive):
    - **Windows**: `%LOCALAPPDATA%\Programs\Python\Python3*`, `%ProgramFiles%\Python\Python3*`
      (version descending), then `C:\Python313` … `C:\Python310`.
    - **macOS**: `/opt/homebrew/bin/python3` (Apple Silicon Homebrew), `/usr/local/bin/python3`
@@ -207,7 +233,11 @@ packages are installed; already-satisfied dependencies are never reinstalled.
      `/Library/Frameworks/Python.framework/Versions/3.13|3.12|3.11/bin/python3`.
    - **Linux**: `/usr/bin/python3`, `/usr/local/bin/python3`, `/bin/python3`, and versioned
      `/usr/bin/python3.13|3.12|3.11|3.10`.
-4. Finally the plugin's own virtual environment.
+5. Finally the plugin's own virtual environment.
+
+On macOS without the Command Line Tools, `/usr/bin/python3` is an Apple shim that opens an installer
+dialog; discovery skips it and moves on. The Python 3.8 floor is enforced: an older interpreter is
+reported as a missing requirement with an actionable hint instead of failing inside a script.
 
 ### Chromium discovery order
 
@@ -280,9 +310,15 @@ PyPI is used by default. A mirror can be selected instead, for example
 
 ### Fonts (PDF fallback rendering)
 
-The renderer's font fallback looks at the Windows font directories, the Linux noto/arphic font
-directories, `~/.fonts` and `~/.local/share/fonts`, and macOS `/System/Library/Fonts` and
-`/Library/Fonts`. Font directories differ between distributions; if CJK glyphs render as boxes,
+The delivered PDF is printed by Chromium, so its CJK fonts come from the system: `Songti SC` /
+`PingFang SC` / `Hiragino Sans GB` on macOS, `Microsoft YaHei` / `SimSun` on Windows, Noto CJK on
+Linux. The PyMuPDF **fallback** PDF (used when Chromium is unavailable) embeds a real CJK file
+instead: Noto Serif SC first, then the platform's own face. It searches the Windows font
+directories, the Linux noto/arphic directories, `/opt/homebrew/share/fonts`,
+`/usr/local/share/fonts`, and on macOS `/System/Library/Fonts`, `/System/Library/Fonts/Supplemental`
+(`Songti.ttc`, `Arial Unicode.ttf` live there), `/Library/Fonts` and `~/Library/Fonts`. Every
+candidate is validated with PyMuPDF before it is embedded, so a file that cannot be embedded (as
+some system `Songti.ttc` builds cannot) is skipped with a warning. If CJK glyphs render as boxes,
 install Noto CJK (for example `fonts-noto-cjk` on Debian/Ubuntu) and retry.
 
 ### `cordis.patch.yml` overrides (all optional)

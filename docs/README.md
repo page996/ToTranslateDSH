@@ -11,12 +11,12 @@ root holds the landing pages; this index points at the document that answers eac
 | [`../README.zh-CN.md`](../README.zh-CN.md) | The same landing page in Simplified Chinese. |
 | [`DETAIL.md`](DETAIL.md) | Full reference: capability detail, architecture, HTTP API surface, configuration, data directory layout, contracts and boundaries, reference markers, platforms, known limitations, development/tests/CI. |
 | [`DETAIL.zh.md`](DETAIL.zh.md) | 完整中文参考（与 `DETAIL.md` 结构一致）。 |
-| [`PLATFORMS.md`](PLATFORMS.md) | Platform support matrix and evidence layers (Windows verified, macOS pending user verification, Linux unverified and not maintained), runtime requirements, interpreter/browser discovery order, common install locations, how to submit macOS evidence, troubleshooting. |
+| [`PLATFORMS.md`](PLATFORMS.md) | Platform support matrix and evidence layers (Windows verified, macOS verified in 1.12.0, Linux unverified and not maintained), runtime requirements, interpreter/browser discovery order (including the runtime shipped with DSH Desktop), common install locations, the macOS verification run, troubleshooting. |
 | [`ENVIRONMENT.md`](ENVIRONMENT.md) | Environment self-check: dependency list, install target, virtual-environment layout, mirrors, overrides, fonts and security notes. |
 
 Quick pointers:
 
-- Install from a GitHub Release (Windows build), first run and the package name → [`../README.md`](../README.md) → *Install*.
+- Install from a GitHub Release (one platform-neutral tarball), first run and the package name → [`../README.md`](../README.md) → *Install*.
 - Product capabilities (extraction, translation, reader, notes, graph, evidence, skills) →
   [`DETAIL.md`](DETAIL.md) → *Contents*.
 - Host state on disk (jobs, library, document workspaces, notes, graph, evidence) →

@@ -4071,19 +4071,30 @@ def render_markdown(model: PaperModel) -> str:
 # PDF rendering (PyMuPDF Story)
 # ---------------------------------------------------------------------------
 def _font_dirs() -> list[str]:
-    dirs = []
-    windir = os.environ.get("WINDIR") or r"C:\Windows"
-    dirs.append(os.path.join(windir, "Fonts"))
-    local_appdata = os.environ.get("LOCALAPPDATA")
-    if local_appdata:
-        dirs.append(os.path.join(local_appdata, "Microsoft", "Windows", "Fonts"))
+    """Font directories of the *running* platform (detected, never assumed).
+
+    Windows paths are only built on Windows; macOS keeps its CJK faces in
+    /System/Library/Fonts *and* /System/Library/Fonts/Supplemental (Songti.ttc,
+    Arial Unicode.ttf), and Homebrew installs land under the Homebrew prefix.
+    """
+    dirs: list[str] = []
+    if sys.platform == "win32":
+        windir = os.environ.get("WINDIR") or r"C:\Windows"
+        dirs.append(os.path.join(windir, "Fonts"))
+        local_appdata = os.environ.get("LOCALAPPDATA")
+        if local_appdata:
+            dirs.append(os.path.join(local_appdata, "Microsoft", "Windows", "Fonts"))
     dirs.extend([
         "/usr/share/fonts/opentype/noto",
         "/usr/share/fonts/truetype/noto",
         "/usr/share/fonts/noto-cjk",
         "/usr/share/fonts/truetype/arphic",
         "/System/Library/Fonts",
+        "/System/Library/Fonts/Supplemental",
         "/Library/Fonts",
+        "/opt/homebrew/share/fonts",
+        "/usr/local/share/fonts",
+        os.path.expanduser("~/Library/Fonts"),
         os.path.expanduser("~/.fonts"),
         os.path.expanduser("~/.local/share/fonts"),
     ])
@@ -4111,11 +4122,24 @@ def _load_font(names: list[str], warnings: list[str], role: str, override: str |
                 warnings.append(f"跳过 Heavy 字重的 {role} 字体文件，避免 PDF 文本过粗：{os.path.basename(path)}")
                 continue
             size = os.path.getsize(path)
-            if size < 200_000 or size > 60 * 1024 * 1024:
+            # macOS ships its CJK faces as large collections (Songti.ttc is
+            # ~64 MB); the old 60 MB ceiling silently skipped every one of them.
+            if size < 200_000 or size > 96 * 1024 * 1024:
                 continue
             with open(path, "rb") as fh:
                 data = fh.read()
             if not data:
+                continue
+            # Some system collections are readable files that PyMuPDF still
+            # cannot embed (macOS Songti.ttc raises FzErrorUnsupported). Probe
+            # the face here so the next candidate is used instead of failing
+            # later during rendering.
+            try:
+                fitz.Font(fontbuffer=data)
+            except Exception as exc:  # noqa: BLE001 - try the next candidate
+                warnings.append(
+                    f"跳过 PyMuPDF 无法嵌入的 {role} 字体文件：{os.path.basename(path)}（{exc}）"
+                )
                 continue
             return data, os.path.basename(path), path
         except OSError:
@@ -4133,6 +4157,10 @@ def _load_font(names: list[str], warnings: list[str], role: str, override: str |
 _PDF_BODY_FONTS = [
     "NotoSerifSC-Regular.otf", "NotoSerifSC-Regular.ttf",
     "NotoSerifCJKsc-Regular.otf", "NotoSerifCJK-Regular.ttc",
+    # macOS ships CJK faces only as system files. Hiragino Sans GB and Arial
+    # Unicode are the two that PyMuPDF can embed on a stock macOS install;
+    # Songti.ttc is kept last because PyMuPDF rejects this collection build.
+    "Hiragino Sans GB.ttc", "Arial Unicode.ttf",
     "simsun.ttc", "Songti.ttc",
 ]
 # Headings use the same Regular serif faces: the report asked for Regular CJK
@@ -4140,6 +4168,7 @@ _PDF_BODY_FONTS = [
 _PDF_HEAD_FONTS = [
     "NotoSerifSC-Regular.otf", "NotoSerifSC-Regular.ttf",
     "NotoSerifCJKsc-Regular.otf", "NotoSerifCJK-Regular.ttc",
+    "Hiragino Sans GB.ttc", "Arial Unicode.ttf",
     "simsun.ttc", "Songti.ttc",
 ]
 # Filename guard: even a CLI override must never select a heavy/black cut.

@@ -1,0 +1,159 @@
+name: Release macOS
+
+# Publishes the macOS adaptation of the current version. The Windows release of
+# the same version (for example `v1.12.0` with
+# `dsh-paper-translator-1.12.0-windows.tgz`) is never touched: this workflow
+# listens for a platform-suffixed tag (`v1.12.0-macos`), keeps the package
+# version identical to the Windows release, and attaches
+# `dsh-paper-translator-<version>-macos.tgz` to a separate `(macOS)` release.
+#
+# npm publishing stays in publish.yml (currently paused); this workflow never
+# publishes to a registry.
+
+on:
+  push:
+    tags:
+      - 'v*-macos'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing macOS release tag to attach the tarball to (for example v1.12.0-macos)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build and attach the macOS tarball
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The tag must be `v` + package.json version + `-macos`, so the macOS
+      # asset can never claim a version the Windows release does not share.
+      - name: Resolve and verify the macOS release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          version=$(node -p "require('./package.json').version")
+          expected="v${version}-macos"
+          if [ "${tag}" != "${expected}" ]; then
+            echo "::error title=tag mismatch::tag ${tag} must be ${expected} (the version stays aligned with the Windows release)"
+            exit 1
+          fi
+          echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "release ${tag} (package version ${version}, macOS build)"
+
+      - name: Workflow YAML lint
+        run: node tools/ci/check-workflows.mjs
+
+      - name: Syntax check every tracked JS module (node --check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r file; do
+            node --check "$file"
+            count=$((count + 1))
+          done < <(git ls-files '*.js' '*.mjs')
+          echo "node --check passed for ${count} files"
+
+      - name: Python byte-compile (python -m py_compile)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile python/*.py tools/*.py
+          echo "python -m py_compile passed"
+
+      - name: Mocked offline tests
+        env:
+          PT_REQUIRE_ALL_TESTS: '1'
+        run: node tools/run-tests.mjs
+
+      - name: Repository hygiene gate
+        run: node tools/ci/check-repo-hygiene.mjs
+
+      # npm names a scoped tarball page996-dsh-paper-translator-<version>.tgz;
+      # the asset keeps the documented platform-labelled name.
+      - name: Build the macOS tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pack --dry-run --json > pack.json
+          node tools/ci/check-pack-contents.mjs pack.json
+          rm -f pack.json
+          npm pack
+          asset="dsh-paper-translator-${RELEASE_VERSION}-macos.tgz"
+          mv ./*.tgz "${asset}"
+          test -s "${asset}"
+          sha256sum "${asset}" | tee "${asset}.sha256"
+          echo "RELEASE_ASSET=${asset}" >> "$GITHUB_ENV"
+          ls -la "${asset}"
+
+      # The macOS evidence for this version is recorded in docs/PLATFORMS.md;
+      # the release body states that the Windows release of the same version is
+      # unchanged instead of implying a replacement.
+      - name: Create or update the macOS GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="$(mktemp)"
+          cat > "${notes}" <<EOF
+          macOS build of version ${RELEASE_VERSION}.
+
+          - Package: \`@page996/dsh-paper-translator@${RELEASE_VERSION}\` (same version as the Windows release)
+          - Asset: \`${RELEASE_ASSET}\`
+          - The Windows release of ${RELEASE_VERSION} (\`dsh-paper-translator-${RELEASE_VERSION}-windows.tgz\`) is unchanged; this was previously published there and had **not** been validated on macOS.
+          - Requires DSH >= 0.2.2-rc.5
+          - Platform support and the macOS verification run: https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/PLATFORMS.md
+
+          ## What is fixed for macOS
+
+          - The runtime, PyMuPDF and the Chromium browser are detected live on every start; missing items are installed from the plugin's **Environment** panel, so nothing is hardcoded to a machine.
+          - The interpreter shipped with DSH Desktop is probed (detected from \`DSH_PRIMARY_RUNTIME\`), and the Apple \`/usr/bin/python3\` shim is skipped when the Command Line Tools are absent (it pops a modal installer dialog).
+          - A venv built from an \`.app\`-bundled interpreter is created with \`--copies\` and its private copy is ad-hoc re-signed, because the hardened-runtime signature otherwise refuses to load pip-installed wheels (PyMuPDF) on macOS.
+          - Agent tool calls accept the calling Session's working directory, so a PDF in the session workspace is no longer rejected as "outside the workspace".
+          - The PyMuPDF fallback PDF finds macOS CJK fonts (\`/System/Library/Fonts/Supplemental\`, \`Hiragino Sans GB\`, \`Arial Unicode\`) and skips collections it cannot embed instead of failing later.
+
+          ## Install
+
+          1. Download \`${RELEASE_ASSET}\` below.
+          2. Install it as a local DSH package:
+             \`\`\`bash
+             dsh plugin --profile <name> add <path-to-tgz>
+             \`\`\`
+             or use the local-path install in the DSH Plugins page.
+          3. Reload DSH, then open the plugin's **Environment** tab and press recheck; install anything missing.
+          EOF
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${RELEASE_ASSET}" "${RELEASE_ASSET}.sha256" --clobber
+            gh release edit "${RELEASE_TAG}" --title "dsh-paper-translator ${RELEASE_VERSION} (macOS)" --notes-file "${notes}"
+          else
+            gh release create "${RELEASE_TAG}" "${RELEASE_ASSET}" "${RELEASE_ASSET}.sha256" \
+              --title "dsh-paper-translator ${RELEASE_VERSION} (macOS)" --notes-file "${notes}"
+          fi
+          rm -f "${notes}"

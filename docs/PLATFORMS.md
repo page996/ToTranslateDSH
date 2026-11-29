@@ -12,28 +12,42 @@ supported/unsupported label.
 | Platform | Status | What is verified | Notes |
 |---|---|---|---|
 | Windows | **Verified** | Full pipeline on the maintainer's machine: DSH host, `python/env_probe.py` detection, PyMuPDF extraction, headless-Chrome PDF print, and the full mocked suite. | The reference platform. |
-| macOS | **Pending real verification** | Platform code paths are unit-tested; the mocked suite, static checks and the platform test run on the `macos-latest` GitHub Actions runner. | A real DSH GUI + PyMuPDF + headless-Chrome run awaits **user verification**. |
+| macOS | **Verified (1.12.0 macOS build)** | Real DSH Desktop host on macOS 27 (arm64): live environment detection (local Python 3.9.6 + PyMuPDF 1.26.5, Google Chrome 156); a full 15-page paper translated end-to-end through the material library (112/112 blocks, 14 glossary terms, headless-Chrome `translated.pdf`); a five-node real notes/随笔 tree with its graph; the `tools/test_pipeline.mjs` end-to-end run, the full mocked suite and `tools/test_platform.mjs`. | The Windows 1.12.0 release stays unchanged; macOS ships as a separate `(macOS)` release with the same version number. See *macOS verification run* below. |
 | Linux | **Unverified, not maintained** | Not tested in this release and currently not a maintenance target. The platform detection code and the mocked `ubuntu-latest` CI branch are retained. | The CI job proves branches only, not a real run. No Linux support is claimed. |
 
-The CI matrix proves platform branches and mocked behaviour only — it does not start DSH and does
-not run PyMuPDF or Chrome. It is not end-to-end evidence, and no platform is promoted by CI alone.
-The Linux detection candidates below are kept so the existing code paths keep working; they are not
-a support statement for this release.
+CI (including the `macos-latest` job) proves platform branches and mocked behaviour only — it does
+not start DSH and does not run PyMuPDF or Chrome. The macOS row above is **not** a CI claim: it comes
+from a real DSH installation on the platform. The Linux detection candidates below are kept so the
+existing code paths keep working; they are not a support statement for this release.
+
+### What the plugin never assumes
+
+There is no bundled interpreter and no hardcoded machine path. Every start re-runs the environment
+check (`GET /paper-translator/api/env`), so an interpreter, PyMuPDF or a browser that was installed
+(or removed) after the last launch is picked up immediately, and anything missing is installed from
+the plugin's **Environment** panel instead of failing later inside a job.
 
 ## Runtime requirements
 
 | Requirement | Detail |
 |---|---|
-| Python | 3.8+ (3.10+ recommended). The plugin does not bundle an interpreter. |
+| Python | 3.8+ (3.10+ recommended). The floor is enforced: an older interpreter fails the environment gate with an actionable hint instead of failing inside a script. The plugin does not bundle an interpreter — it uses the machine's own, including the runtime shipped with DSH Desktop when nothing else is installed. |
 | PyMuPDF | `PyMuPDF>=1.24,<2` (`import fitz`). The **Environment** tab can install it into the plugin's private virtual environment. |
 | Chromium-family browser | Chrome / Edge / Chromium / Brave. Optional: without one, only HTML and Markdown are produced and the PDF step is skipped (degraded, never blocking). |
-| Fonts (optional) | If PDF output shows missing-glyph boxes, install Noto CJK or the system CJK fonts for your distribution. |
+| Fonts (optional) | The delivered PDF is printed by Chromium, which uses the system CJK fonts through the CSS stack (`Songti SC` / `PingFang SC` / `Hiragino Sans GB` on macOS, `Microsoft YaHei` / `SimSun` on Windows, Noto CJK on Linux). The PyMuPDF **fallback** PDF embeds a real CJK file: Noto Serif SC when installed, otherwise the platform face (`Hiragino Sans GB.ttc` / `Arial Unicode.ttf` on macOS, `simsun.ttc` on Windows), with a clear warning when none is embeddable. |
 
 The private virtual environment lives at `<workspace>/.dsh-paper-translator/python-env` by default
 and can be changed (`pythonEnvDir`) or replaced by an already-installed interpreter. Inside that
 environment the interpreter path is `Scripts\python.exe` on Windows and `bin/python` on
 macOS/Linux; pip is always invoked as `<python> -m pip install …`, so the POSIX layout works
 unchanged.
+
+On macOS there is one extra step when the base interpreter lives inside an `.app` bundle (for example
+the runtime shipped with DSH Desktop): that interpreter is signed with the app's Team ID under the
+hardened runtime and refuses to load a pip wheel, so the panel creates the venv with `--copies` and
+ad-hoc re-signs the **private copy** (`codesign --force --sign -`). Only
+`<workspace>/.dsh-paper-translator/python-env` is touched; the installed application is never
+modified.
 
 ## How to specify a path
 
@@ -52,7 +66,9 @@ These are the locations the plugin probes after `PATH`; install elsewhere and po
 
 - Windows: `%LOCALAPPDATA%\Programs\Python\Python3*`, `%ProgramFiles%\Python\Python3*` (version
   descending), then `C:\Python313` … `C:\Python310`.
-- macOS: `/opt/homebrew/bin/python3` (Apple Silicon Homebrew), `/usr/local/bin/python3` (Intel
+- macOS: `$DSH_PRIMARY_RUNTIME/dependencies/python/bin/python3` (the runtime shipped with DSH
+  Desktop, probed first because it is the one interpreter a clean Mac always has),
+  `/opt/homebrew/bin/python3` (Apple Silicon Homebrew), `/usr/local/bin/python3` (Intel
   Homebrew / python.org), `/usr/bin/python3` (Xcode Command Line Tools), `/opt/local/bin/python3`
   (MacPorts), `/Library/Frameworks/Python.framework/Versions/3.13|3.12|3.11/bin/python3`.
 - Linux: `/usr/bin/python3`, `/usr/local/bin/python3`, `/bin/python3`, and versioned
@@ -75,7 +91,13 @@ These are the locations the plugin probes after `PATH`; install elsewhere and po
   `chromium`, `chromium-browser`, `chrome`, `msedge`, `microsoft-edge`, `brave-browser`.
 
 Python discovery order is: configured `pythonPath` → PATH command (`py`, `python` on Windows;
-`python3`, `python` on macOS/Linux) → the common locations above.
+`python3`, `python` on macOS/Linux) → the runtime shipped with DSH Desktop, detected live from
+`DSH_PRIMARY_RUNTIME` / Electron's resources path (`<runtime>/dependencies/python/bin/python3` on
+macOS, `…/python.exe` on Windows) → the common locations above.
+
+On macOS, `/usr/bin/python3` is skipped on purpose when the Command Line Tools are not installed:
+that path is an Apple shim that pops a modal installer dialog, so discovery moves on to a usable
+interpreter instead of interrupting a background check.
 
 ## Environment self-check
 
@@ -98,40 +120,59 @@ Three layers, from strongest to weakest:
 
 1. **Windows — verified end-to-end** on the maintainer's machine (DSH host, real interpreter
    detection, PyMuPDF extraction, headless-Chrome PDF).
-2. **CI runners (macOS/Linux) — mocked layer** — unit tests, static checks and the mocked suite run
+2. **macOS — verified end-to-end** (plugin 1.12.0) on a real DSH Desktop installation; see the run
+   below. This covers interpreter/browser discovery, PyMuPDF extraction, KaTeX rendering, the
+   headless-Chrome PDF and the real pipeline test.
+3. **CI runners (macOS/Linux) — mocked layer** — unit tests, static checks and the mocked suite run
    on `macos-latest` / `ubuntu-latest`. This proves the platform code paths, not a real run.
-3. **Real macOS runtime — pending user verification** — a real DSH installation with the plugin, the
-   Environment panel, PyMuPDF parsing and a headless-Chrome PDF has not been exercised yet; PDF
-   typography (fonts, line breaks, Chrome version differences) is unverified. **Linux real runtime —
-   unverified and not a maintained target** — its detection code is retained, but this release does
-   not maintain Linux and makes no Linux support claim.
 
-If you can test on macOS, a report with the following is enough to promote the platform to a
-stronger evidence layer:
+### macOS verification run (plugin 1.12.0)
 
-1. Output of `node tools/test_platform.mjs` and `PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs`.
-2. DSH version + plugin version, and the `platform` / `arch` fields from `GET /paper-translator/api/health`.
-3. The Environment panel report (or the JSON above): Python path/version, `install.venvPython`,
-   and the detected Chromium `product`.
-4. One extract → render → PDF run on a **non-private** PDF, with the generated `translated.pdf`
-   (or the failure log) attached.
+| Item | Value |
+|---|---|
+| OS / CPU | macOS 27 (Darwin 27.2.0), arm64 |
+| DSH | DeepSeek Harness Desktop 0.2.2-rc.5, profile `desktop` |
+| Plugin | `@page996/dsh-paper-translator` 1.12.0, installed as a local package |
+| Environment report | `platform: darwin`, `arch: arm64`, `python: /Library/Developer/CommandLineTools/usr/bin/python3` (3.9.6, source `PATH`), PyMuPDF 1.26.5, `chromium: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome` (product `chrome`), `blocking: []`, `degraded: []` |
+| Real extraction | 15-page arXiv paper → 170 blocks (73 paragraphs, 24 headings, 5 equations, 5 figures, 4 tables, 41 references), 5/5 KaTeX-safe equations |
+| Real translation job (material library) | Full paper through the real pipeline on the live model route: 112/112 text blocks translated (one split-retry batch and one audit round), 14 glossary terms with 13 web-verified, 5 equations, `translated.pdf` printed by `chromium-headless-katex`, 16 pages; 331 s end-to-end; `verify_extraction` PASS (379 checks), `verify_render` PASS (21 checks, 58 formula bands, median glyph 11.31 pt) |
+| Real notes / 随笔 system | A six-node tree built from self-designed questions (root overview → scale-dot-product formula → multi-head detail; root → BLEU/training-cost results → ablation study; plus an evidence-writing child): every node is a real DSH session with scope-local article tools, auto-named from its question; the host-authoritative graph reported 6 nodes / 5 edges; note detail returned a 39-message transcript; the last turn used `article_segment` / `article_search` / `article_read` / `evidence_add` / `evidence_query` / `graph_query` and left one content-addressed evidence entry (`ev_901d4c51e6d21f3d`, tags `bleu`, `training-cost`) with 1 link in the document evidence tree |
+| Tests | `node tools/test_platform.mjs` (18 checks), `PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs` (21 suites), `node tools/test_pipeline.mjs` (real Python + real Chrome end-to-end) all pass |
+
+**Linux real runtime — unverified and not a maintained target** — its detection code is retained,
+but this release does not maintain Linux and makes no Linux support claim. To report evidence for a
+different machine, the same four items above are enough (the platform test, the mocked suite, the
+Environment report and one non-private extract → render → PDF run).
 
 ## Troubleshooting
 
-The Linux commands below are troubleshooting hints for the retained detection code only; Linux is
-unverified and not a maintained target in this release.
+Linux hints below cover the retained detection code only; Linux is unverified and not a maintained
+target in this release.
 
-- **No Python found** — install Python 3.10+ (on macOS with Homebrew:
-  `brew install python@3.12`; or install the Xcode Command Line Tools; on Debian/Ubuntu:
-  `sudo apt install python3 python3-venv`), then press recheck.
+- **No Python found** — the Environment panel names every candidate it tried. On macOS install the
+  Xcode Command Line Tools (`xcode-select --install`), a python.org build, or Homebrew
+  (`brew install python@3.12`); the runtime shipped with DSH Desktop is probed automatically and can
+  serve as the install base. On Windows install Python 3.10+ from python.org or
+  `winget install -e --id Python.Python.3.12`. On Debian/Ubuntu: `sudo apt install python3 python3-venv`.
+  Then press recheck.
+- **macOS shows an “install Command Line Tools” dialog** — that is `/usr/bin/python3`, an Apple shim.
+  The plugin skips it when the CLT are absent; install the CLT (or point `pythonPath` at another
+  interpreter) and recheck. If a dialog already appeared, cancelling it is safe.
+- **PyMuPDF install fails on macOS** — check the log lines of the failing step in the Environment
+  panel: a corporate mirror or proxy is the usual cause (pick another mirror or set `pipMirror`). If
+  the base interpreter lives inside an `.app` bundle, the panel already creates the venv with
+  `--copies` and ad-hoc re-signs its private copy; a re-sign failure is logged and can be reported
+  together with the interpreter path.
 - **`python3 -m venv` fails** — Debian/Ubuntu need the `python3-venv` package; on some distributions
   the `ensurepip` package is separate.
 - **No browser found** — install Chrome/Chromium/Edge/Brave, or set `chromePath` (or
-  `DSH_CHROME_PATH`). Linux containers need `--no-sandbox`, which the plugin already passes to the
-  print call.
-- **Missing CJK glyphs in the PDF** — install Noto CJK (for example `fonts-noto-cjk` on Debian/
-  Ubuntu) or the system CJK fonts; the renderer's font fallback looks at the platform font
-  directories.
+  `DSH_CHROME_PATH`); on macOS the `.app` bundle path itself is accepted and expanded to
+  `Contents/MacOS/<name>`. Linux containers need `--no-sandbox`, which the plugin already passes to
+  the print call.
+- **Missing CJK glyphs in the fallback PDF** — the Chromium-printed `translated.pdf` uses the system
+  CJK fonts; the PyMuPDF fallback picks the first embeddable face from the platform font directories
+  it reports in its warnings. Install Noto CJK (`fonts-noto-cjk` on Debian/Ubuntu) if the chosen
+  face is missing, or point `--pdf-font` at a CJK file when running the renderer by hand.
 - **A custom Python (conda/pyenv/Homebrew prefix) is not detected** — set `pythonPath` explicitly;
   the built-in candidate lists are common locations, not exhaustive.
 
@@ -145,25 +186,36 @@ unverified and not a maintained target in this release.
 | 平台 | 状态 | 已验证内容 |
 |---|---|---|
 | Windows | **已验证** | 维护者机器上的完整链路：DSH host、`env_probe.py` 探测、PyMuPDF 提取、无头 Chrome 输出 PDF，以及完整 mocked 测试套件。 |
-| macOS | **等待用户真实验证** | 平台分支有单元测试，mocked 套件、静态检查与平台测试在 GitHub Actions 的 `macos-latest` 上运行；真实 DSH + PyMuPDF + 无头 Chrome **等待用户验证**。 |
+| macOS | **已验证（插件 1.12.0）** | 真实 DSH Desktop 宿主（macOS 27、arm64）：实时环境检测（本机 Python 3.9.6 + PyMuPDF 1.26.5、Google Chrome 156）、15 页 arXiv 论文的真实 PyMuPDF 提取、KaTeX 渲染、无头 Chrome 输出 `translated.pdf`，以及 `tools/test_pipeline.mjs` 端到端、完整 mocked 套件与 `tools/test_platform.mjs` 全部通过。 |
 | Linux | **未验证，暂不列为维护目标** | 本版本未测试，当前不列为维护目标；平台探测代码与 CI 的 `ubuntu-latest` mocked 分支保留，但 CI 只证明分支逻辑，不代表真实运行。不声明 Linux 支持。 |
 
-- 平台状态：Windows 已验证；macOS 等待用户真实验证；Linux 未验证且暂不列为维护目标（探测代码保留，
-  但本文不声明 Linux 支持）。
-- 运行需求：Python 3.8+（推荐 3.10+）、PyMuPDF≥1.24（可在「环境」页一键安装缺失项）、Chromium 内核
-  浏览器（可选；缺失时只输出 HTML/Markdown，不阻断其他功能）。
+- 平台状态：Windows 已验证；macOS 已用真实 DSH 安装端到端验证（证据见上方 *macOS verification run*）；
+  Linux 未验证且暂不列为维护目标（探测代码保留，但本文不声明 Linux 支持）。
+- 没有内置解释器、也没有写死本机路径：每次启动都会重新做一次环境自检（`GET /paper-translator/api/env`），
+  本次启动前装/卸的 Python、PyMuPDF 或浏览器会被立即发现；缺项在「环境」页一键安装，不会拖到翻译时才失败。
+- 运行需求：Python 3.8+（最低版本会被校验并给出可操作提示；推荐 3.10+）、PyMuPDF≥1.24（可在「环境」页
+  一键安装缺失项）、Chromium 内核浏览器（可选；缺失时只输出 HTML/Markdown，不阻断其他功能）。
 - 插件自建虚拟环境默认在 `<workspace>/.dsh-paper-translator/python-env`：Windows 内解释器为
   `Scripts\python.exe`，macOS/Linux 为 `bin/python`；pip 统一以 `<python> -m pip install` 调用。
+- macOS 若基础解释器位于 `.app` 包内（例如 DSH Desktop 自带运行时）：该二进制带 hardened runtime 与
+  应用签名，无法加载 pip 安装的扩展模块，因此面板会用 `--copies` 建环境并对**私有副本**做 ad-hoc 重签名
+  （`codesign --force --sign -`）；只改动 `<workspace>/.dsh-paper-translator/python-env`，不修改已安装应用。
 - 覆盖方式：配置项 `pythonPath` / `chromePath` / `pythonEnvDir` / `pipMirror`，浏览器环境变量
   `DSH_CHROME_PATH`（优先）与 `CHROME_PATH`。
 - 常见安装位置（通用候选、非穷举）：Python —— Windows 的 `%LOCALAPPDATA%\Programs\Python\Python3*`、
-  `%ProgramFiles%\Python\Python3*`、`C:\Python313…310`；macOS 的 Homebrew `/opt/homebrew/bin/python3`、
-  `/usr/local/bin/python3`、`/usr/bin/python3`、`/opt/local/bin/python3`、Python.framework；Linux 的
+  `%ProgramFiles%\Python\Python3*`、`C:\Python313…310`；macOS 的 DSH Desktop 自带运行时
+  （`$DSH_PRIMARY_RUNTIME/dependencies/python/bin/python3`，干净 Mac 上唯一必然存在的解释器，因此优先探测）、
+  Homebrew `/opt/homebrew/bin/python3`、`/usr/local/bin/python3`、`/usr/bin/python3`、
+  `/opt/local/bin/python3`、Python.framework；Linux 的
   `/usr/bin/python3`、`/usr/local/bin/python3`、`/bin/python3` 及版本化路径。浏览器 —— Windows 的
   Chrome/Edge/Brave/Chromium 安装目录；macOS 的 `/Applications/*.app`（`Contents/MacOS/...`）与
   `$HOME/Applications`；Linux 的 `/usr/bin/google-chrome*`、`chromium*`、`microsoft-edge`、
   `brave-browser`、`/opt/google/chrome/chrome`、`/snap/bin/chromium`，最后再尝试 PATH 命令名。
-- 排查：找不到 Python 时装 3.10+（macOS 用 Homebrew 或 Xcode CLT；Debian/Ubuntu 建 venv 需
-  `python3-venv`）；找不到浏览器时安装 Chrome/Chromium/Edge 或配置 `chromePath`；PDF 出现 CJK 方框时
-  安装 Noto CJK。自检入口：插件页 →「环境」→ 重新检测，报告中的 `python.path`/`python.version`/
-  `python.source`、`items` 里浏览器行的 `product`、`install.venvPython` 可直接贴进问题反馈。
+- 排查：找不到 Python 时装 3.10+（macOS 可用 Xcode CLT、python.org 或 Homebrew；Windows 用 python.org 或
+  `winget`；Debian/Ubuntu 建 venv 需 `python3-venv`）；macOS 弹出“安装 Command Line Tools”对话框说明命中了
+  Apple 的 `/usr/bin/python3` 垫片——插件在未装 CLT 时会跳过它，装好 CLT 或指定 `pythonPath` 后重新检测即可；
+  找不到浏览器时安装 Chrome/Chromium/Edge 或配置 `chromePath`（macOS 可直接填 `.app` 包路径，会自动展开到
+  `Contents/MacOS/<名称>`）；CJK 方框问题：Chromium 打印的 `translated.pdf` 用系统字体，PyMuPDF 回退 PDF 会
+  从平台字体目录里选第一个可嵌入字体（macOS 通常是 `Hiragino Sans GB.ttc`）。自检入口：插件页 →「环境」→
+  重新检测，报告中的 `python.path`/`python.version`/`python.source`、`items` 里浏览器行的 `product`、
+  `install.venvPython` 可直接贴进问题反馈。

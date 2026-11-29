@@ -29,8 +29,10 @@ import { pathToFileURL } from 'node:url';
 
 import {
   CHROMIUM_COMMANDS,
+  chromiumExecutableFrom,
   commonChromiumCandidates,
   commonPythonCandidates,
+  dshRuntimePythonCandidates,
   venvPythonPath,
 } from '../lib/env.js';
 import {
@@ -200,6 +202,42 @@ await check('env.js and pipeline candidate lists share one implementation (no dr
 });
 
 /* ------------------------------------------------- python/chrome resolution */
+
+await check('dshRuntimePythonCandidates: the Desktop runtime is detected, never hardcoded', async () => {
+  // macOS/Linux layout: <runtime>/dependencies/python/bin/python3
+  assert.deepEqual(
+    dshRuntimePythonCandidates('darwin', { DSH_PRIMARY_RUNTIME: '/Applications/DSH.app/Contents/Resources/runtime/primary-runtime' }),
+    ['/Applications/DSH.app/Contents/Resources/runtime/primary-runtime/dependencies/python/bin/python3'],
+  );
+  // Windows layout: <runtime>/dependencies/python/python.exe
+  assert.deepEqual(
+    dshRuntimePythonCandidates('win32', { DSH_PRIMARY_RUNTIME: 'C:\\DSH\\runtime\\primary-runtime' }),
+    ['C:\\DSH\\runtime\\primary-runtime\\dependencies\\python\\python.exe'],
+  );
+  // No declared runtime (plain Node host): nothing is invented.
+  assert.deepEqual(dshRuntimePythonCandidates('linux', {}), []);
+  // It ranks after the user's PATH names and before the fixed install paths.
+  const darwin = pythonCandidatesFor('darwin', {}, { DSH_PRIMARY_RUNTIME: '/rt' });
+  assert.deepEqual(darwin.slice(0, 3), ['python3', 'python', '/rt/dependencies/python/bin/python3']);
+  assert.ok(darwin.indexOf('/opt/homebrew/bin/python3') > darwin.indexOf('/rt/dependencies/python/bin/python3'));
+});
+
+await check('chromiumExecutableFrom: a macOS .app bundle expands to its executable', async () => {
+  assert.equal(
+    chromiumExecutableFrom('/Applications/Google Chrome.app', 'darwin'),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  );
+  assert.equal(
+    chromiumExecutableFrom('/Volumes/Work/Applications/Brave Browser.app/', 'darwin'),
+    '/Volumes/Work/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+  );
+  // An executable path and every non-macOS platform stay untouched.
+  assert.equal(
+    chromiumExecutableFrom('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'darwin'),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  );
+  assert.equal(chromiumExecutableFrom('C:\\Chrome\\chrome.exe', 'win32'), 'C:\\Chrome\\chrome.exe');
+});
 
 await check('resolvePython(darwin/linux): config, then python3/python, then absolute install paths', async () => {
   assert.deepEqual(pythonCandidatesFor('darwin', {}, {}).slice(0, 2), ['python3', 'python']);

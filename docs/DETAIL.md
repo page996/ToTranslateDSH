@@ -975,18 +975,30 @@ npm run ci              # all of the above
   Node 22 + Python 3.12 (the same static checks, `tools/test_platform.mjs`, the strict mocked suite and
   hygiene). The cross-platform job proves the platform branches and the mocked suite only — it does not
   start DSH, PyMuPDF or Chrome.
+- Release (`.github/workflows/release.yml`) runs on `v*` tags (or a manual dispatch naming an existing
+  tag): it verifies the tag equals `v` + `package.json` version, runs the workflow lint, `node --check`,
+  `python -m py_compile`, the strict mocked suite, the hygiene gate and the tarball audit, then builds
+  `dsh-paper-translator-<version>-macos.tgz` plus its SHA-256 and attaches both to a separate
+  `(macOS)` release for that tag. The release tag must be `v` + version + `-macos`, so the Windows
+  release of the same version is never touched.
 - Publish (`.github/workflows/publish.yml`) runs on `v*` tags (a manual dispatch also runs the checks
   and publishes only when its `publish` input is literally `publish`): it verifies that the tag equals
   `v` + `package.json` version, runs the same tests/hygiene/pack checks, then publishes with
   `npm publish --provenance --access public`. When the `NPM_TOKEN` secret is missing it prints a skip
   notice and still succeeds; add the secret and re-run to publish.
-- **Current distribution is GitHub Releases, not npm.** npm publishing is paused, so each release page
-  carries a platform-labelled downloadable tarball (for example
-  `dsh-paper-translator-1.12.0-windows.tgz` under *dsh-paper-translator 1.12.0 (Windows)*). Release
-  titles and asset names always name the platform; macOS builds will be separate `(macOS)` releases
-  after validation, and no Linux build is published for this version. Install the tarball as a local
-  DSH package (`dsh plugin --profile <name> add <path-to-tgz>`, or the Plugins page's local-path
-  install), then reload DSH.
+- **Current distribution is GitHub Releases, not npm.** npm publishing is paused, and the published
+  assets are labelled by the platform they were validated on: version **1.12.0** already has its
+  **Windows** release (`dsh-paper-translator-1.12.0-windows.tgz`, *dsh-paper-translator 1.12.0
+  (Windows)*), which is unchanged. This macOS adaptation keeps the **same version number** and is
+  published as a separate `(macOS)` release (`dsh-paper-translator-1.12.0-macos.tgz`,
+  *dsh-paper-translator 1.12.0 (macOS)*). The code itself is plain JavaScript plus the Python scripts
+  with no native binaries; only the local runtime differs, and the plugin detects it on every start.
+  Release (`.github/workflows/release.yml`) runs on `v*-macos` tags, verifies the tag is
+  `v` + `package.json` version + `-macos`, runs the workflow/tests/hygiene/pack checks, builds the
+  macOS tarball and attaches it to its own release; `publish.yml` remains the (paused) npm path.
+  Install the tarball as a local DSH package (`dsh plugin --profile <name> add <path-to-tgz>`, or the
+  Plugins page's local-path install), then reload DSH. There is no Linux build: Linux is unverified
+  and not a maintained target in this version.
 - `assets/reader-sample.json` is a **fully synthetic demo sample** (a 2-page fictional paper) used by
   `reader.html?mock=1`; it contains no material from any real publication. The repository ships no user
   papers, jobs or notes.
