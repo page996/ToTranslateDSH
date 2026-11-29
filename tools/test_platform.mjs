@@ -25,13 +25,14 @@ import assert from 'node:assert/strict';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   CHROMIUM_COMMANDS,
   chromiumExecutableFrom,
   commonChromiumCandidates,
   commonPythonCandidates,
+  createEnvironment,
   dshRuntimePythonCandidates,
   venvPythonPath,
 } from '../lib/env.js';
@@ -483,6 +484,94 @@ await check('workspace reserved bookkeeping paths are matched case-insensitively
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }
+});
+
+/**
+ * Discovery must not silently move a machine onto a different interpreter than
+ * the one that already satisfies the requirements: the interpreter decides the
+ * PyMuPDF build that parses the PDF, and a version change changes inline-math
+ * boundaries. The first *runnable* interpreter stays the fallback so the
+ * install flow can build the private environment from it.
+ */
+await check('environment discovery prefers an interpreter that already has the modules', async () => {
+  const probeJson = (name, withFitz) => JSON.stringify({
+    protocol: 1,
+    ok: withFitz,
+    python: { ok: true, executable: name, version: '3.12.0', versionInfo: [3, 12, 0], implementation: 'CPython', platform: 'test', machine: 'arm64', architecture: '64bit', isVenv: false, basePrefix: '/', prefix: '/' },
+    pip: { ok: true, version: '25.0', detail: '' },
+    modules: {
+      fitz: withFitz ? { ok: true, version: '1.26.5', package: 'PyMuPDF', detail: '' } : { ok: false, version: '', detail: 'No module named fitz' },
+      pymupdf: { ok: withFitz, version: withFitz ? '1.26.5' : '', detail: '' },
+    },
+  });
+  const collected = (text) => ({ chunks: [Buffer.from(text)], readFrom() { return { text, nextOffset: text.length, lossy: false }; } });
+  const makeEnvironment = async (resolve) => {
+    // The Host resolves a PATH command name to an absolute executable before it
+    // starts the child, so the stub spawn must answer for the resolved command.
+    const resolvedNames = new Map();
+    const resolveAndRemember = async (value) => {
+      const resolved = await resolve(value);
+      resolvedNames.set(value, resolved);
+      resolvedNames.set(resolved, resolved);
+      return resolved;
+    };
+    const ctx = {
+      subprocess: {
+        resolveExecutable: resolveAndRemember,
+        spawn: (spec) => {
+          const requested = spec.argv[0];
+          const command = resolvedNames.get(requested) ?? requested;
+          // Anything that is not one of the two stubbed interpreters (for
+          // example a real /usr/bin/python3 on the machine running the suite)
+          // answers with a probe that cannot be parsed, so the scenario does not
+          // depend on what the host happens to have installed.
+          const text = command === 'fake-bare'
+            ? probeJson(command, false)
+            : command === 'fake-ready'
+              ? probeJson(command, true)
+              : 'not a probe report';
+          const stdout = collected(text);
+          const stderr = collected('');
+          const handle = {
+            stdout,
+            stderr,
+            collected: { stdout, stderr },
+            done: Promise.resolve({ exitCode: 0, signal: null }),
+            terminate() {},
+            async waitForExit() { return true; },
+          };
+          return handle;
+        },
+      },
+    };
+    const stateRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'pt-discovery-'));
+    const env = createEnvironment({ ctx, config: {}, pluginDir: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), stateRoot, log: () => {} });
+    const report = await env.refresh();
+    await fsp.rm(stateRoot, { recursive: true, force: true }).catch(() => {});
+    return report;
+  };
+
+  // A bare `python3` comes first on PATH, but `python` already has PyMuPDF.
+  const prefersReady = await makeEnvironment(async (value) => {
+    if (value === 'python3') return 'fake-bare';
+    if (value === 'python') return 'fake-ready';
+    throw new Error(`${value} not found`);
+  });
+  assert.equal(prefersReady.python.path, 'fake-ready', 'discovery must pick the interpreter that already satisfies the modules');
+  assert.equal(prefersReady.python.ok, true);
+  assert.ok(!prefersReady.needsInstall.includes('pymupdf'), `pymupdf must not be missing, got ${JSON.stringify(prefersReady.needsInstall)}`);
+  assert.ok(
+    (prefersReady.python.attempts || []).some((line) => /required modules missing/.test(line)),
+    'the skipped bare interpreter must stay visible in the attempts list',
+  );
+
+  // Only a bare interpreter exists: it becomes the base for the install flow.
+  const fallback = await makeEnvironment(async (value) => {
+    if (value === 'python3') return 'fake-bare';
+    throw new Error(`${value} not found`);
+  });
+  assert.equal(fallback.python.path, 'fake-bare');
+  assert.ok(fallback.needsInstall.includes('pymupdf'), `the install flow must be offered, got ${JSON.stringify(fallback.needsInstall)}`);
 });
 
 /* ------------------------------------------------------------------ report */

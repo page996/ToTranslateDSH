@@ -67,6 +67,12 @@ Team IDs” 而失败。此时插件会用 `--copies` 创建虚拟环境，并�
      `/usr/bin/python3.13|3.12|3.11|3.10`。
 5. 最后回退到插件自建的虚拟环境。
 
+**探测会优先选择“依赖已就绪”的解释器。** 用哪个解释器决定用哪个 PyMuPDF 版本解析 PDF，而版本变化
+会改变行内公式的 span 边界，因此插件不会因为某个空壳解释器恰好排在 `PATH` 前面就悄悄换掉一台本来能用的
+机器：最多探测 5 个候选，取第一个“必需模块可导入”的解释器；第一个能运行的解释器只作为安装流程创建私有
+环境的基底。私有环境 `<workspace>/.dsh-paper-translator/python-env` 一旦存在就在每次运行时优先使用，
+之后再改 `PATH` 或新装 Python 都不会改变已安装机器的解释器。
+
 macOS 上若未安装 Command Line Tools，`/usr/bin/python3` 是 Apple 的垫片（运行会弹出安装对话框），
 插件会跳过它继续探测可用解释器；最低版本 3.8 会被校验，过旧版本直接判定为缺项并给出可操作提示。
 
@@ -235,9 +241,18 @@ failed re-sign is written to the install log together with the interpreter path.
      `/usr/bin/python3.13|3.12|3.11|3.10`.
 5. Finally the plugin's own virtual environment.
 
-On macOS without the Command Line Tools, `/usr/bin/python3` is an Apple shim that opens an installer
-dialog; discovery skips it and moves on. The Python 3.8 floor is enforced: an older interpreter is
-reported as a missing requirement with an actionable hint instead of failing inside a script.
+**Discovery prefers an interpreter that already satisfies the requirements.** The interpreter decides
+which PyMuPDF build parses the PDF, and a build change moves inline-math span boundaries, so the
+plugin does not silently switch a working machine to a bare interpreter that happens to come first on
+`PATH`. It probes at most five candidates, takes the first one whose required modules import, and
+keeps the first runnable interpreter only as the base the install flow builds the private environment
+from. Once `<workspace>/.dsh-paper-translator/python-env` exists it is used on every run, so changing
+`PATH` or adding another Python later does not move an installed machine.
+
+On macOS without the Command Line Tools, `/usr/bin/python3` (and a `python` name that resolves to it)
+is an Apple shim that opens an installer dialog; discovery resolves symlinks, skips the shim and moves
+on. The Python 3.8 floor is enforced: an older interpreter is reported as a missing requirement with
+an actionable hint instead of failing inside a script.
 
 ### Chromium discovery order
 

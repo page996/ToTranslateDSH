@@ -95,6 +95,15 @@ Python discovery order is: configured `pythonPath` → PATH command (`py`, `pyth
 `DSH_PRIMARY_RUNTIME` / Electron's resources path (`<runtime>/dependencies/python/bin/python3` on
 macOS, `…/python.exe` on Windows) → the common locations above.
 
+Discovery takes the first candidate that **already satisfies the required modules**, not merely the
+first one that starts, and keeps the first runnable interpreter only as the base for the install flow.
+This matters because the interpreter decides the PyMuPDF build, and a build change moves inline-math
+span boundaries: measured on the same 15-page paper with PyMuPDF 1.26.5 (Python 3.9) and 1.28.2
+(Python 3.12), the block structure and every equation's LaTeX were identical, 162/170 block texts were
+byte-identical, and the 8 differences were only inline-span boundaries (`\(N=6\)` vs `\(N=\) 6`).
+Once the private venv exists it is used on every run, so an installed machine keeps one interpreter
+until the user changes it in the Environment panel.
+
 On macOS, `/usr/bin/python3` is skipped on purpose when the Command Line Tools are not installed:
 that path is an Apple shim that pops a modal installer dialog, so discovery moves on to a usable
 interpreter instead of interrupting a background check.
@@ -193,6 +202,11 @@ target in this release.
   Linux 未验证且暂不列为维护目标（探测代码保留，但本文不声明 Linux 支持）。
 - 没有内置解释器、也没有写死本机路径：每次启动都会重新做一次环境自检（`GET /paper-translator/api/env`），
   本次启动前装/卸的 Python、PyMuPDF 或浏览器会被立即发现；缺项在「环境」页一键安装，不会拖到翻译时才失败。
+- 探测**优先选依赖已就绪的解释器**（最多探 5 个候选），第一个能运行的只作为安装私有环境的基底；私有 venv
+  一旦存在就固定使用，改 `PATH`/新装 Python 不会改变已安装机器的运行时。这样避免“空壳解释器排在 PATH 前面
+  导致悄悄换 PyMuPDF 版本”，进而改变行内公式的 span 边界。同一篇 15 页论文实测：PyMuPDF 1.26.5（Python
+  3.9）与 1.28.2（Python 3.12）的块结构完全一致、5 个公式的 LaTeX 完全一致、162/170 个块的文本逐字节一致，
+  8 处差异仅为行内公式边界（如 `\(N=6\)` 与 `\(N=\) 6`）。
 - 运行需求：Python 3.8+（最低版本会被校验并给出可操作提示；推荐 3.10+）、PyMuPDF≥1.24（可在「环境」页
   一键安装缺失项）、Chromium 内核浏览器（可选；缺失时只输出 HTML/Markdown，不阻断其他功能）。
 - 插件自建虚拟环境默认在 `<workspace>/.dsh-paper-translator/python-env`：Windows 内解释器为
