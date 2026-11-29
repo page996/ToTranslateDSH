@@ -6525,7 +6525,7 @@
    * send is never blocked or delayed by file memory.
    * ========================================================================== */
 
-  var FILE_MEMORY_LIMIT = 50;
+  var FILE_MEMORY_LIMIT = 100;
 
   function noteFileMemoryBase(noteId) {
     return notesBase() + '/' + encodeURIComponent(noteId || state.notes.activeId) + '/file-memory';

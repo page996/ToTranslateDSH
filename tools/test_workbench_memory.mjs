@@ -434,7 +434,7 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
     '/paper-translator/api/library/documents/doc-1/notes/note-1/file-memory',
     'the active note is the default target',
   );
-  assert.equal(harness.api.FILE_MEMORY_LIMIT, 50, 'the contract caps file memory at 50 entries');
+  assert.equal(harness.api.FILE_MEMORY_LIMIT, 100, 'the contract caps file memory at 100 entries');
   const normalized = harness.api.normalizeFileMemoryList([
     { id: 'm2', name: 'b.txt', bytes: '7', mime: 'text/plain', preview: 'bee', path: '/ws/fm/b.txt' },
     { id: 'm1', name: 'a.md', bytes: 12, type: 'text/markdown' },
@@ -459,7 +459,7 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
   els.notesMemoryTitle.textContent = 'ignored';
   api.renderNotesFileMemory();
   assert.equal(els.notesMemory.hidden, false, 'the block is visible for an active note');
-  assert.equal(els.notesMemoryCount.textContent, '0 / 50');
+  assert.equal(els.notesMemoryCount.textContent, '0 / 100');
   assert.equal(els.notesMemoryEmpty.hidden, false, 'the empty state renders for an empty list');
   assert.equal(els.notesMemoryEmpty.textContent, DICT['zh-CN'].notesMemoryEmpty);
   assert.equal(chipsOf(harness).length, 0);
@@ -469,7 +469,7 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
     { id: 'm2', name: 'figure.png', bytes: 4096, mime: 'image/png', preview: '' },
   ]);
   api.renderNotesFileMemory();
-  assert.equal(els.notesMemoryCount.textContent, '2 / 50');
+  assert.equal(els.notesMemoryCount.textContent, '2 / 100');
   assert.equal(els.notesMemoryEmpty.hidden, true, 'the empty state hides once entries exist');
   assert.equal(chipsOf(harness).length, 2);
   const textChip = chipNamed(harness, 'notes.md');
@@ -576,7 +576,7 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
   assert.equal(getCalls, 0, 'a note detail carrying fileMemory must not trigger a second GET');
   assert.equal(chipsOf(harness).length, 1);
   assert.equal(chipNamed(harness, 'detail.md').dataset.memoryId, 'm9');
-  assert.equal(harness.els.notesMemoryCount.textContent, '1 / 50');
+  assert.equal(harness.els.notesMemoryCount.textContent, '1 / 100');
 
   // An explicit empty list is authoritative too (no fallback GET).
   harness.api.applyNotesFileMemoryFromNote({ fileMemory: [] }, { id: 'note-1' });
@@ -630,7 +630,7 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
   assert.equal(observed[0].options.headers['Content-Type'], 'text/markdown');
   assert.equal(observed[1].options.headers['Content-Type'], 'text/plain');
   assert.deepEqual(chipsOf(harness).map((chip) => chip.dataset.memoryId), ['m1', 'm2']);
-  assert.equal(els.notesMemoryCount.textContent, '2 / 50');
+  assert.equal(els.notesMemoryCount.textContent, '2 / 100');
   assert.equal(els.notesMemoryStatus.textContent, DICT['zh-CN'].notesMemoryUploaded);
   assert.equal(els.notesMemoryStatus.dataset.kind, 'ok');
   assert.ok(harness.graphCalls.length >= 1, 'a successful upload refreshes the graph');
@@ -674,16 +674,16 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
 }
 
 {
-  // The 50-entry cap is enforced client side (the Host also enforces it).
+  // The 100-entry cap is enforced client side (the Host also enforces it).
   const harness = createHarness();
   harness.state.notes.fileMemory = harness.api.normalizeFileMemoryList(
-    Array.from({ length: 50 }, (_, index) => ({ id: `m${index}`, name: `f${index}.txt`, bytes: 1 })),
+    Array.from({ length: 100 }, (_, index) => ({ id: `m${index}`, name: `f${index}.txt`, bytes: 1 })),
   );
   const result = await harness.api.uploadFileMemoryFiles([{ name: 'over.txt', size: 1 }]);
   assert.equal(result.ok, false);
   assert.equal(result.limit, true);
   assert.equal(harness.apiCalls.length, 0);
-  assert.match(harness.els.notesMemoryStatus.textContent, /最多 50 个文件/);
+  assert.match(harness.els.notesMemoryStatus.textContent, /最多 100 个文件/);
 }
 
 {
@@ -717,14 +717,14 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
 }
 
 {
-  // 409 = the root's 50-entry cap: warn, no retry loop, no throw.
+  // 409 = the root's 100-entry cap: warn, no retry loop, no throw.
   const harness = createHarness();
   harness.setApiHandler(async () => { throw httpError(409, 'file-memory/limit'); });
   const result = await harness.api.uploadFileMemoryFiles([{ name: 'over.txt', size: 2 }]);
   assert.equal(result.ok, false);
   assert.equal(result.limit, true);
   assert.equal(harness.els.notesMemoryStatus.dataset.kind, 'warn');
-  assert.match(harness.els.notesMemoryStatus.textContent, /最多 50 个文件/);
+  assert.match(harness.els.notesMemoryStatus.textContent, /最多 100 个文件/);
   assert.equal(harness.state.notes.fileMemoryBusy, false);
   assert.equal(harness.graphCalls.length, 0);
 }
@@ -780,7 +780,7 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
   const result = await api.deleteFileMemoryEntry({ id: 'm2', name: 'b.txt' });
   assert.equal(result.ok, true);
   assert.deepEqual(chipsOf(harness).map((chip) => chip.dataset.memoryId), ['m1']);
-  assert.equal(els.notesMemoryCount.textContent, '1 / 50');
+  assert.equal(els.notesMemoryCount.textContent, '1 / 100');
   assert.equal(els.notesMemoryStatus.textContent, DICT['zh-CN'].notesMemoryDeleted);
   assert.ok(harness.graphCalls.length >= 1, 'a successful delete refreshes the graph');
   assert.equal(harness.toasts.length, 1);
@@ -917,7 +917,7 @@ const buttonIn = (chip, className) => chip.children.find((child) => child.classL
   await pending;
   assert.deepEqual(chipsOf(harness).map((chip) => chip.dataset.memoryId), ['m2'],
     'a late GET for the previous note must be ignored');
-  assert.equal(harness.els.notesMemoryCount.textContent, '1 / 50');
+  assert.equal(harness.els.notesMemoryCount.textContent, '1 / 100');
 }
 
 console.log('PASS test_workbench_memory: section/ids, upload/delete URLs+payloads, list rendering, 404/405 degradation, graph refresh, note switching and send isolation');

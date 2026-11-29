@@ -25,15 +25,15 @@ Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requi
 
 ## Install
 
-Current **Windows** release: **1.13.0**, built and published automatically from tag `v1.13.0` by
+Current **Windows** release: **1.13.1**, built and published automatically from tag `v1.13.1` by
 the [Windows release workflow](.github/workflows/release-windows.yml). macOS is released separately
-from the `macos-<version>` line: `dsh-paper-translator-1.13.0-macos.tgz` is produced after `main` is
-merged into `macos-1.13.0` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
+from the `macos-<version>` line: `dsh-paper-translator-1.13.1-macos.tgz` is produced after `main` is
+merged into `macos-1.13.1` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
 this version.
 
 Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-1. Download `dsh-paper-translator-1.13.0-windows.tgz` from the
+1. Download `dsh-paper-translator-1.13.1-windows.tgz` from the
    [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
 2. Install it as a local DSH package, for example:
    ```bash
@@ -92,7 +92,7 @@ The package is named `@page996/dsh-paper-translator`; npm registry publishing is
   they survive every turn, are injected as a `[file-memory]` context block (budget: the note
   attachments budget), are readable by the scope-local `file_memory_list`/`file_memory_read` tools,
   appear as `kind:'file-memory'` artifacts on the graph node, and are inherited by child notes at
-  creation without copying files (reference-counted on delete; 50 entries per note root, 1200-char
+  creation without copying files (reference-counted on delete; 100 entries per note root, 5000-char
   text preview).
   [Details](docs/DETAIL.md#persistent-file-memory)
 - **Document graph and evidence tree** — a host-authoritative note graph with tombstones and an

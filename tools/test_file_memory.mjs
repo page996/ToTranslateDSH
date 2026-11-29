@@ -6,7 +6,7 @@
  *
  * Covers: legacy (no metadata) empty reads, add/list/read, text preview cap,
  * binary/PDF preview '', mime inference, sha256, same-name overwrite, per-root
- * 50-entry limit, note visibility, inherit (idempotent + name-conflict skip),
+ * 100-entry limit, note visibility, inherit (idempotent + name-conflict skip),
  * detach reference counting + payload cleanup, path-escape rejection (upload
  * names and corrupted metadata), corrupt metadata recovery, per-root isolation,
  * concurrent adds (same root serialised, distinct roots parallel) and atomic
@@ -103,8 +103,8 @@ try {
   console.log('add/list/metadata/sha256/storedName ok');
 
   /* ------------------------------------- 3. preview cap + binary + mime types */
-  const longAdd = await fm.add({ rootDir: basicDir, noteId: NOTE_ROOT, name: 'long.log', data: Buffer.from('x'.repeat(5000)) });
-  assert.equal(longAdd.entry.preview.length, MAX_FILE_MEMORY_PREVIEW_CHARS, 'text previews are capped at 1200 characters');
+  const longAdd = await fm.add({ rootDir: basicDir, noteId: NOTE_ROOT, name: 'long.log', data: Buffer.from('x'.repeat(7000)) });
+  assert.equal(longAdd.entry.preview.length, MAX_FILE_MEMORY_PREVIEW_CHARS, 'text previews are capped at 5000 characters');
   assert.equal(longAdd.entry.mime, 'text/plain');
   const pdfBytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0xff]);
   const pdfAdd = await fm.add({ rootDir: basicDir, noteId: NOTE_ROOT, name: 'paper.pdf', data: pdfBytes });
@@ -267,7 +267,7 @@ try {
   );
   console.log('detach reference counting / payload + metadata cleanup ok');
 
-  /* --------------------------------------- 9. per-root 50-entry limit + overwrite */
+  /* --------------------------------------- 9. per-root 100-entry limit + overwrite */
   const limitDir = path.join(tempRoot, 'limit');
   for (let index = 0; index < MAX_FILE_MEMORY_ENTRIES; index += 1) {
     await fm.add({
@@ -279,12 +279,12 @@ try {
   }
   const limitList = await fm.list({ rootDir: limitDir, noteId: NOTE_LIMIT });
   assert.equal(limitList.length, MAX_FILE_MEMORY_ENTRIES);
-  assert.equal(MAX_FILE_MEMORY_ENTRIES, 50);
-  assert.equal(fm.maxEntries, 50);
+  assert.equal(MAX_FILE_MEMORY_ENTRIES, 100);
+  assert.equal(fm.maxEntries, 100);
   await assert.rejects(
     () => fm.add({ rootDir: limitDir, noteId: NOTE_LIMIT, name: 'overflow.txt', data: Buffer.from('x') }),
-    (error) => error.status === 409 && error.code === 'file-memory/limit' && error.details?.limit === 50,
-    'the 51st entry is a 409 file-memory/limit',
+    (error) => error.status === 409 && error.code === 'file-memory/limit' && error.details?.limit === 100,
+    'the 101st entry is a 409 file-memory/limit',
   );
   const atCapOverwrite = await fm.add({ rootDir: limitDir, noteId: NOTE_LIMIT, name: 'entry-00.txt', data: Buffer.from('overwrite at cap') });
   assert.equal(atCapOverwrite.overwritten, true, 'overwriting an existing entry is allowed at the cap');
@@ -292,7 +292,7 @@ try {
   const afterDetachAdd = await fm.add({ rootDir: limitDir, noteId: NOTE_LIMIT, name: 'after-detach.txt', data: Buffer.from('ok') });
   assert.equal(afterDetachAdd.overwritten, false);
   assert.equal((await fm.list({ rootDir: limitDir, noteId: NOTE_LIMIT })).length, MAX_FILE_MEMORY_ENTRIES);
-  console.log('per-root 50-entry limit (409) / overwrite-at-cap / add-after-detach ok');
+  console.log('per-root 100-entry limit (409) / overwrite-at-cap / add-after-detach ok');
 
   /* -------------------------------------- 10. corrupt metadata + escape defence */
   const corruptDir = path.join(tempRoot, 'corrupt');
@@ -386,7 +386,7 @@ try {
   console.log('per-root isolation / 30-way concurrent adds / overwrite race / parallel roots ok');
 
   await fsp.rm(tempRoot, { recursive: true, force: true });
-  console.log('test_file_memory: PASS (legacy empty, add/list/read, preview/mime/sha, overwrite, name sanitisation+limits, visibility/inherit/idempotency/conflict, detach reference counting+cleanup, 50-entry limit 409, corrupt metadata+escape defence, isolation, concurrent writes, atomic metadata)');
+  console.log('test_file_memory: PASS (legacy empty, add/list/read, preview/mime/sha, overwrite, name sanitisation+limits, visibility/inherit/idempotency/conflict, detach reference counting+cleanup, 100-entry limit 409, corrupt metadata+escape defence, isolation, concurrent writes, atomic metadata)');
   process.exit(0);
 } catch (error) {
   await fsp.rm(tempRoot, { recursive: true, force: true }).catch(() => {});

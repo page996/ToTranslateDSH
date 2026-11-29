@@ -19,15 +19,15 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
 
 ## 安装
 
-当前 **Windows** 版：**1.13.0**，由 tag `v1.13.0` 触发
+当前 **Windows** 版：**1.13.1**，由 tag `v1.13.1` 触发
 [Windows 发布工作流](.github/workflows/release-windows.yml) 自动构建并发布。macOS 由独立的
-`macos-<版本>` 线发布：`main` 合入 `macos-1.13.0` 后产出 `dsh-paper-translator-1.13.0-macos.tgz`
+`macos-<版本>` 线发布：`main` 合入 `macos-1.13.1` 后产出 `dsh-paper-translator-1.13.1-macos.tgz`
 （见 [docs/RELEASES.md](docs/RELEASES.md)）。此版本没有 Linux 构建。
 
 目前通过 GitHub Releases 分发（npm 发布暂不可用）：
 
 1. 从[最新 Release](https://github.com/page996/ToTranslateDSH/releases/latest) 下载
-   `dsh-paper-translator-1.13.0-windows.tgz`。
+   `dsh-paper-translator-1.13.1-windows.tgz`。
 2. 作为本地 DSH 包安装，例如：
    ```bash
    dsh plugin --profile <name> add <path-to-tgz>
@@ -77,7 +77,7 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
 - **持久文件记忆** — 在工作台的随笔面板上传文本、笔记或二进制文件；它们跨回合持久保存，以
   `[file-memory]` 上下文块注入（预算复用随笔附件预算），可由本节点作用域的
   `file_memory_list`/`file_memory_read` 工具读取，在关系图节点上显示为 `kind:'file-memory'` 产物，
-  并在创建子节点时自动继承（不复制文件；删除按引用计数；每个随笔根 50 个上限、文本预览 1200 字符）。
+  并在创建子节点时自动继承（不复制文件；删除按引用计数；每个随笔根 100 个上限、文本预览 5000 字符）。
   [详情](docs/DETAIL.zh.md#persistent-file-memory)
 - **文档关系图与证据树** — 宿主权威的随笔关系图（软删除墓碑 + 只追加变更日志），以及全文档共享的
   内容寻址证据树。

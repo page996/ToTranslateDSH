@@ -2,8 +2,8 @@
 
 [Back to English README](../README.md) · [中文入口页](../README.zh-CN.md) · [Releases](RELEASES.md) · [Development](DEVELOPMENT.md) · [Platforms](PLATFORMS.md) · [Environment](ENVIRONMENT.md)
 
-This manual is for the **macOS release line** that tracks the current Windows version **1.13.0**
-(`macos-1.13.0`, tag `v1.13.0-macos`, asset `dsh-paper-translator-1.13.0-macos.tgz`; the line is
+This manual is for the **macOS release line** that tracks the current Windows version **1.13.1**
+(`macos-1.13.1`, tag `v1.13.1-macos`, asset `dsh-paper-translator-1.13.1-macos.tgz`; the line is
 created by syncing `main` as described in [section 7](#7-syncing-with-main-and-releasing)). It covers
 a fresh Mac, the git worktree, installing and linking the plugin, the environment self-check, the test
 commands, a manual end-to-end check, the macOS-specific failures and the sync/release routine. The
@@ -38,7 +38,7 @@ cd <parent-of-the-repository>
 git fetch origin --tags
 git worktree add ../ToTranslateDSH-macos macos-1.12.0   # current macOS line; create the next line below
 cd ../ToTranslateDSH-macos
-git switch -c macos-1.13.0                             # sync target for the current Windows version
+git switch -c macos-1.13.1                             # sync target for the current Windows version
 git merge origin/main
 git status          # clean worktree on the new macOS line
 ```
@@ -150,14 +150,14 @@ Environment report first.
    still produced.
 6. Notes: open the notes panel, create a node, send one turn and upload one attachment. This exercises
    the host routes and the graph sync on macOS.
-7. **File memory** (1.13.0): with a note selected, use the *File memory* section above the composer to
+7. **File memory** (1.13.1): with a note selected, use the *File memory* section above the composer to
    upload a small text file and a binary (for example a one-page PDF). The panel must show both
-   entries with an `n / 50` count; the text chip opens a preview and the binary chip shows the “use the
+   entries with an `n / 100` count; the text chip opens a preview and the binary chip shows the “use the
    file tools” hint. Send one turn, then confirm the graph node's workScene lists both names as
    `kind:'file-memory'` artifacts. Create a child note and confirm its file-memory list and workScene
    contain the inherited entries; remove one entry from the child and verify the parent keeps it.
    `GET /paper-translator/api/health` must report `notesApi.fileMemory:true`,
-   `notesApi.fileMemoryLimit:50` and a `fileMemoryApi` descriptor.
+   `notesApi.fileMemoryLimit:100` and a `fileMemoryApi` descriptor.
 8. Record the evidence (Environment report, job log, the produced files) when reporting a problem;
    see [PLATFORMS.md](PLATFORMS.md) for the evidence layers.
 
@@ -202,9 +202,9 @@ Environment report first.
 
 ## 7. Syncing with `main` and releasing
 
-The Windows release comes first and is automatic: after `main` is bumped to `1.13.0` and tag
-`v1.13.0` is pushed, `release-windows.yml` builds and attaches
-`dsh-paper-translator-1.13.0-windows.tgz`. Wait for that workflow to finish (Actions →
+The Windows release comes first and is automatic: after `main` is bumped to `1.13.1` and tag
+`v1.13.1` is pushed, `release-windows.yml` builds and attaches
+`dsh-paper-translator-1.13.1-windows.tgz`. Wait for that workflow to finish (Actions →
 *Release Windows*, or `gh run list --workflow release-windows.yml`) before syncing, so the macOS line
 adopts the exact released version. To sync regularly during development, run the merge block alone:
 
@@ -218,7 +218,7 @@ node tools/test_platform.mjs && npm run ci
 git push origin HEAD:macos-<version>
 ```
 
-For the new version, create `macos-1.13.0` from the previous macOS line, merge `origin/main`,
+For the new version, create `macos-1.13.1` from the previous macOS line, merge `origin/main`,
 keep only the macOS runtime deltas (including the workspace-only source rule), and run the full gate
 before tagging. `npm test` already includes the file-memory and workbench-memory tests; the
 manual file-memory check is in [section 5](#5-manual-end-to-end-check):
@@ -226,28 +226,28 @@ manual file-memory check is in [section 5](#5-manual-end-to-end-check):
 ```bash
 cd ../ToTranslateDSH-macos
 git fetch origin --tags
-git switch -c macos-1.13.0          # from the previous macos-<old-version> branch
+git switch -c macos-1.13.1          # from the previous macos-<old-version> branch
 git merge origin/main
 node tools/test_platform.mjs
 node tools/test_file_memory.mjs     # storage layer: overwrite/limit/preview/inherit/detach
 PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs
 npm run ci                          # workflows -> hygiene -> mocked suite -> tarball audit
 npm run ci:macos                    # real PyMuPDF + headless-Chrome gate
-git push -u origin macos-1.13.0
-git tag -a v1.13.0-macos -m "dsh-paper-translator 1.13.0 (macOS)"
-git push origin v1.13.0-macos
+git push -u origin macos-1.13.1
+git tag -a v1.13.1-macos -m "dsh-paper-translator 1.13.1 (macOS)"
+git push origin v1.13.1-macos
 ```
 
 `release-macos.yml` re-runs the real macOS toolchain job, builds
-`dsh-paper-translator-1.13.0-macos.tgz` + `.sha256` and attaches them to the `(macOS)` release; the
+`dsh-paper-translator-1.13.1-macos.tgz` + `.sha256` and attaches them to the `(macOS)` release; the
 Windows release of the same version is untouched. After it finishes, confirm the `(macOS)` release
 carries the same version, record the new SHA-256 and keep the tag immutable. See
 [RELEASES.md](RELEASES.md) for the invariants, the macOS-only fix rule and the rollback procedure.
 
 ## macOS 配置与联调（中文摘要）
 
-本手册针对跟踪当前 Windows 版本 **1.13.0** 的 macOS 版本线（`macos-1.13.0`，tag
-`v1.13.0-macos`，资产 `dsh-paper-translator-1.13.0-macos.tgz`；该线通过同步 `main` 创建，见第 7 节）。
+本手册针对跟踪当前 Windows 版本 **1.13.1** 的 macOS 版本线（`macos-1.13.1`，tag
+`v1.13.1-macos`，资产 `dsh-paper-translator-1.13.1-macos.tgz`；该线通过同步 `main` 创建，见第 7 节）。
 Windows 线在 `main`，由 `release-windows.yml` 自动发布，不要从 macOS worktree 修改它。
 
 - **前提**：macOS 13+；DSH Desktop；Xcode CLT（`xcode-select --install`）；Node 20/22/24；Python 3.9+
@@ -258,7 +258,7 @@ Windows 线在 `main`，由 `release-windows.yml` 自动发布，不要从 macOS
   Mac 上一定有这个解释器。不要把它写死到 shell 配置里；需要覆盖探测时用插件配置 `pythonPath`。浏览器同理
   用 `chromePath` / `DSH_CHROME_PATH`。
 - **代码与 worktree**：`git fetch origin --tags && git worktree add ../ToTranslateDSH-macos
-  macos-1.13.0`；
+  macos-1.13.1`；
   新版本线 `git switch -c macos-<新版本>`；Windows checkout 保持 `main` 不动。macOS 差异只允许出现在
   `lib/env.js`、`lib/pipeline.js`、`index.js`（启动环境检查）、`python/render_paper.py`（回退 PDF 字体）
   以及 macOS 测试/工作流/文档中。
@@ -273,11 +273,11 @@ Windows 线在 `main`，由 `release-windows.yml` 自动发布，不要从 macOS
   可用 `--headless --dump-dom about:blank` 做冒烟。
 - **本地联调**：启动 DSH →「环境」重新检测并安装缺失项 →「模型」选择翻译模型 → 素材库上传一页非私密
   PDF → 选目标语言开始翻译 → 任务页跟踪 → 阅读器查看对照结果 → 随笔建节点、发一轮并上传一个附件。
-- **文件记忆验证（1.13.0）**：在随笔面板的「文件记忆」区上传一个文本文件和一个二进制（如单页 PDF）；
-  面板计数显示 `n / 50`，文本 chip 可打开预览、二进制 chip 提示用文件工具读取；发送一回合后确认图节点
+- **文件记忆验证（1.13.1）**：在随笔面板的「文件记忆」区上传一个文本文件和一个二进制（如单页 PDF）；
+  面板计数显示 `n / 100`，文本 chip 可打开预览、二进制 chip 提示用文件工具读取；发送一回合后确认图节点
   workScene 出现两个 `kind:'file-memory'` 产物；新建子节点确认其文件记忆列表与 workScene 含继承条目；
   从子节点移除一条后父节点仍保留。`GET /paper-translator/api/health` 应报告
-  `notesApi.fileMemory:true`、`notesApi.fileMemoryLimit:50` 与 `fileMemoryApi` 描述。
+  `notesApi.fileMemory:true`、`notesApi.fileMemoryLimit:100` 与 `fileMemoryApi` 描述。
 - **常见问题**：CLT 垫片弹窗（插件在未装 CLT 时跳过 `/usr/bin/python3`，装 CLT 或指定 `pythonPath` 后
   重检）；`.app` 解释器加载 pip wheel 失败（面板用 `--copies` 建 venv 并对私有副本 `codesign --force
   --sign -`，只改私有环境，不改 DSH.app）；签名/硬化运行时错误（改用 Homebrew/python.org/CLT 解释器，
@@ -285,10 +285,10 @@ Windows 线在 `main`，由 `release-windows.yml` 自动发布，不要从 macOS
   `Hiragino Sans GB.ttc` 等可嵌入字体）；TCC 权限（要把工作区或 PDF 放在受保护目录时，给 DSH 文件访问
   权限，或把工作区移到可读目录）；下载隔离标记（`xattr -d com.apple.quarantine <文件>`）；Dock 启动不继承
   shell `PATH`（显式配置路径或从终端启动）；Rosetta/架构不匹配（优先 arm64）。
-- **同步与发布**：Windows 先自动发布——`main` 升版并推送 tag `v1.13.0` 后 `release-windows.yml` 构建
-  `dsh-paper-translator-1.13.0-windows.tgz`；等该工作流完成后，在 macOS worktree 中
-  `git fetch origin --tags` → `git switch -c macos-1.13.0`（从上一版 macOS 线）→
+- **同步与发布**：Windows 先自动发布——`main` 升版并推送 tag `v1.13.1` 后 `release-windows.yml` 构建
+  `dsh-paper-translator-1.13.1-windows.tgz`；等该工作流完成后，在 macOS worktree 中
+  `git fetch origin --tags` → `git switch -c macos-1.13.1`（从上一版 macOS 线）→
   `git merge origin/main` → 只保留 macOS 差异 → `node tools/test_platform.mjs`、
   `node tools/test_file_memory.mjs`、`npm run ci`、`npm run ci:macos` → 推分支 → 打并推
-  `v1.13.0-macos`，由 `release-macos.yml` 在真实 macOS 工具链 job 通过后构建并上传资产；完成后核对
+  `v1.13.1-macos`，由 `release-macos.yml` 在真实 macOS 工具链 job 通过后构建并上传资产；完成后核对
   `(macOS)` release 版本与 SHA-256。细节与回滚规则见 [RELEASES.md](RELEASES.md)。

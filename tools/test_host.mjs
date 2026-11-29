@@ -349,8 +349,8 @@ if (!healthJson.ok || !healthJson.workspace) throw new Error('health payload mal
 if (healthJson.stageReasoning?.inlineRepair !== 'low') throw new Error('health misses the inline-stage reasoning budget');
 if (healthJson.usageAccounting !== true) throw new Error('health does not advertise usage accounting');
 if (healthJson.batchApi !== true) throw new Error('health does not advertise the batch API');
-if (healthJson.version !== '1.13.0') throw new Error(`health plugin version is ${healthJson.version}, expected 1.13.0`);
-if (healthJson.codegen !== 'v1.23.0-file-memory') throw new Error(`health codegen is ${healthJson.codegen}`);
+if (healthJson.version !== '1.13.1') throw new Error(`health plugin version is ${healthJson.version}, expected 1.13.1`);
+if (healthJson.codegen !== 'v1.24.0-file-memory-100') throw new Error(`health codegen is ${healthJson.codegen}`);
 // PT-16: Model settings surface is advertised and the settings file is state only.
 if (healthJson.modelsApi?.version !== 1 || healthJson.modelsApi?.configurable !== true || typeof healthJson.modelsApi?.apiKeys !== 'object') {
   throw new Error(`health.modelsApi is malformed: ${JSON.stringify(healthJson.modelsApi)}`);
@@ -489,12 +489,12 @@ if (healthJson.notesApi?.version !== 2 || healthJson.notesApi?.docScoped !== tru
   throw new Error('health does not advertise the B4 notes API');
 }
 // PT-19 §5: persistent file memory is advertised statically (capability only).
-if (healthJson.notesApi?.fileMemory !== true || healthJson.notesApi?.fileMemoryLimit !== 50) {
+if (healthJson.notesApi?.fileMemory !== true || healthJson.notesApi?.fileMemoryLimit !== 100) {
   throw new Error(`health does not advertise file memory: ${JSON.stringify(healthJson.notesApi)}`);
 }
 const healthFileMemoryApi = healthJson.fileMemoryApi;
-if (healthFileMemoryApi?.context !== 'file-memory' || healthFileMemoryApi?.limit !== 50
-  || healthFileMemoryApi?.artifactKind !== 'file-memory'
+if (healthFileMemoryApi?.context !== 'file-memory' || healthFileMemoryApi?.limit !== 100
+  || healthFileMemoryApi?.previewChars !== 5000 || healthFileMemoryApi?.artifactKind !== 'file-memory'
   || !Array.isArray(healthFileMemoryApi?.tools)
   || !healthFileMemoryApi.tools.includes('file_memory_list') || !healthFileMemoryApi.tools.includes('file_memory_read')) {
   throw new Error(`health fileMemoryApi descriptor is wrong: ${JSON.stringify(healthFileMemoryApi)}`);
@@ -1255,7 +1255,7 @@ const memoryRoot = memoryRootCreate.json.note;
 const memoryBaseUrl = `${notesBaseUrl}/${memoryRoot.id}/file-memory`;
 const memoryEmptyList = await callJson('GET', memoryBaseUrl, undefined, auth);
 if (memoryEmptyList.status !== 200 || memoryEmptyList.json.count !== 0
-  || !Array.isArray(memoryEmptyList.json.memory) || memoryEmptyList.json.limit !== 50) {
+  || !Array.isArray(memoryEmptyList.json.memory) || memoryEmptyList.json.limit !== 100) {
   throw new Error(`PT19 empty file-memory list is wrong: ${memoryEmptyList.status} ${memoryEmptyList.body}`);
 }
 const memoryTextBody = Buffer.from('PT-19 persistent memory line\nsecond line\n');

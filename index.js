@@ -534,7 +534,7 @@ export function apply(ctx, rawConfig = {}) {
   const uploadsRoot = path.join(stateRoot, 'uploads');
   const batchesRoot = path.join(stateRoot, 'batches');
   const token = crypto.randomBytes(24).toString('base64url');
-  const pluginVersion = '1.13.0';
+  const pluginVersion = '1.13.1';
   const jobs = new Map();
   const batches = new Map();
   const queue = [];
@@ -4057,7 +4057,7 @@ export function apply(ctx, rawConfig = {}) {
         })(),
         // Reload probe for the universal-acceptance batch: HMR recomposition
         // must expose the current linked-package code generation.
-        codegen: 'v1.23.0-file-memory',
+        codegen: 'v1.24.0-file-memory-100',
         vision,
         tokenProtected: true,
       });

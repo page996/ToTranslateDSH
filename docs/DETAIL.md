@@ -248,7 +248,7 @@ badge. The legacy job-scoped notes UI in `reader.html` remains for compatibility
 
 Every note node has a persistent **file memory** in the workbench notes panel, above the composer:
 upload a file there and it stays available for every later turn of that note, unlike the per-turn
-attachments that only apply to one message. The panel shows a title and a count (`n / 50`), a
+attachments that only apply to one message. The panel shows a title and a count (`n / 100`), a
 multi-select upload button, a refresh action, one chip per entry (name, size, text preview, remove)
 and a status line; clicking a chip opens the text preview (binaries show a “use the file tools”
 hint with the path). On a Host without the feature the panel shows a readable “file-memory API not
@@ -270,13 +270,13 @@ nothing else leaves the machine for them.
 
 **Entries and limits.** An entry carries `id` (`mem-<uuid>`), display `name`, `bytes`, `mime`,
 `sha256`, `createdAt`/`updatedAt`, the ids of the notes that see it and a text `preview`. Each note
-root holds at most **50 entries**; a new entry beyond that is HTTP 409 `file-memory/limit`, while
+root holds at most **100 entries**; a new entry beyond that is HTTP 409 `file-memory/limit`, while
 overwriting an existing name still works. Each file is capped by the existing `maxUploadBytes`
 (120 MiB by default; larger uploads are 413). Uploading the same name to the same note overwrites
 that entry in place (same id, `overwritten:true`) and two notes may each own an entry with the same
 name. Names are sanitized (path separators replaced, leading/trailing dots and spaces removed,
 ≤120 characters). Text-like files (text MIME types and common document/source extensions) get a
-preview built from the first 8 KiB, decoded and clipped to **1200 characters**; PDFs, images and
+preview built from the first 32 KiB, decoded and clipped to **5000 characters**; PDFs, images and
 other binaries keep an empty preview and are never parsed. Writes are atomic (temp+rename with
 bounded retries on transient Windows sharing errors) and serialized per note root.
 
@@ -313,10 +313,10 @@ trims with a log).
 `path`), `POST ?name=` stores the raw request body (the same mode as attachments) and
 `DELETE ?memoryId=` detaches; the note detail response also carries `fileMemory`, while the note
 list stays lightweight. `GET /api/health` advertises `notesApi.fileMemory:true`,
-`notesApi.fileMemoryLimit:50` and a static `fileMemoryApi` descriptor (route, methods, limit,
+`notesApi.fileMemoryLimit:100` and a static `fileMemoryApi` descriptor (route, methods, limit,
 preview length, context block, tools, artifact kind, inheritance). The workbench counts the current
 note's visible entries while the server cap counts every entry of the root, so a full root can
-reject an upload while the panel shows fewer than 50.
+reject an upload while the panel shows fewer than 100.
 
 ## Document graph and evidence tree
 
@@ -548,14 +548,14 @@ described in [Reference and context markers](#reference-and-context-markers).
 
 | Area | Endpoints |
 |---|---|
-| health | `GET /api/health` — `version` (plugin version, currently `1.13.0`), `codegen` (host reload probe, currently `v1.23.0-file-memory`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:50`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
+| health | `GET /api/health` — `version` (plugin version, currently `1.13.1`), `codegen` (host reload probe, currently `v1.24.0-file-memory-100`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
 | model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
 | skills (runtime store) | `GET/POST /api/skills`; `GET/PATCH/DELETE /api/skills/<id>`; `POST /api/skills/preview` (`{mode, skill?, skills?}`, same context builder as real injection; full text, `budget.maxChars:0` = unlimited); `POST /api/skills/restore` |
 | inputs | `GET /api/pdfs`; `POST /api/upload?name=` |
 | jobs | `GET/POST /api/jobs`; `GET /api/jobs/<id>`; `POST /api/jobs/<id>/cancel`; `DELETE /api/jobs/<id>` (settled only; queued/running → 409 must cancel first; removes record + job dir, keeps document-workspace outputs). `POST /api/jobs` accepts a workspace-relative `path` **or** a library `docId` (docId wins), plus `targetLang`, `maxTerms` (0 = model decides), `translateReferences`, and per-job `equationRepair`/`qaMode`/`reasoningEffort`/`inlineReasoningEffort` overrides; duplicate document/source → 409 `existingJobId` |
 | reader data | `GET /api/jobs/<id>/reader` (**ReaderModelV2**, `version:2`; lazily builds/persists alignment v2 for legacy jobs; 404 unknown job, 409 no extraction/translations; plain data, no HTML); `GET /api/jobs/<id>/alignment` |
 | comparison (legacy) | `GET /api/jobs/<id>/compare-model` (v3 / `rowLevel:"sentence"`, kept for compatibility); `GET /api/jobs/<id>/alignment-v2` (v2, generator `compare-v2.4`) |
-| document notes (real sessions) | `GET/POST /api/library/documents/<docId>/notes` (`includeDeleted=0\|1`); `GET …/notes/<noteId>` (list + detail; the detail also carries `attachments`, `fileMemory` and the additive `edgeInjection` metadata; every record carries a derived `archived:boolean`); `POST …/notes/<noteId>/messages` (body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`; NDJSON; concurrent turn → 409 JSON; bad mode/skill → 400; tombstoned note → 409 `note/deleted`; the configured turn timeout (Models tab, `0` = no timeout) emits an `error` frame then cancels); `POST …/notes/<noteId>/stop`; `GET/POST/DELETE …/notes/<noteId>/attachments` (`POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤20 per note root → 409 `note/attachment-limit`); `GET/POST/DELETE …/notes/<noteId>/file-memory` (`GET` visible entries with `path`; `POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤50 entries per note root → 409 `file-memory/limit`, same name overwrites in place; `DELETE ?memoryId=` detaches, a payload is deleted with its last reference; every successful mutation refreshes the graph node); `GET …/notes/<noteId>/session` (`archived:true\|false\|null`); archive/unarchive through the Host-native workspace controller |
+| document notes (real sessions) | `GET/POST /api/library/documents/<docId>/notes` (`includeDeleted=0\|1`); `GET …/notes/<noteId>` (list + detail; the detail also carries `attachments`, `fileMemory` and the additive `edgeInjection` metadata; every record carries a derived `archived:boolean`); `POST …/notes/<noteId>/messages` (body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`; NDJSON; concurrent turn → 409 JSON; bad mode/skill → 400; tombstoned note → 409 `note/deleted`; the configured turn timeout (Models tab, `0` = no timeout) emits an `error` frame then cancels); `POST …/notes/<noteId>/stop`; `GET/POST/DELETE …/notes/<noteId>/attachments` (`POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤20 per note root → 409 `note/attachment-limit`); `GET/POST/DELETE …/notes/<noteId>/file-memory` (`GET` visible entries with `path`; `POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤100 entries per note root → 409 `file-memory/limit`, same name overwrites in place; `DELETE ?memoryId=` detaches, a payload is deleted with its last reference; every successful mutation refreshes the graph node); `GET …/notes/<noteId>/session` (`archived:true\|false\|null`); archive/unarchive through the Host-native workspace controller |
 | document article (read-only) | `GET /api/library/documents/<docId>/article` (outline + `apiVersion:1`; untranslated → `article:null` + `reason:'article-not-ready'`); `GET …/article/outline`; `GET …/article/segment?noteId=` (this node's seed-resolved slice + the exact injected `[article-context]`; `noteId` required → 400). Read-only, never returns whole block bodies |
 | document graph (host-authoritative) | `GET …/graph` (idempotent backfill + summary); `GET …/graph/nodes/<noteId>?includeDeleted=0\|1` (tombstones 404 by default; `context` is the parent chain, byte-capped only when a positive graph budget is set); `GET …/graph/edges/<edgeId>` (removed/dangling 404 by default; includes `label`); `GET …/graph/audit?limit=&before=&nodeId=`; `POST …/graph/auto-label` (`{edgeId}` → one bounded model call, failure keeps the label empty); `POST …/graph/patches` and `POST …/graph` (schema-validated GraphPatch: `setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`; tombstone semantics, audit-before-save, `auditId`/`auditIds` in the response) |
 | document evidence tree (host-authoritative) | `GET/POST …/evidence` (summary / add text·path·base64; content-addressed and idempotent); `GET …/evidence/<evidenceId>` (entry + blob utf8/base64); `GET …/evidence/query?id=&query=&tags=&kind=&noteId=`; `POST …/evidence/links`; `GET …/evidence/export` |
@@ -792,7 +792,7 @@ job-scoped notes routes is kept only for the `reader.html` fallback UI.
   agent's own file tools, not a second storage backend.
 - **File memory stays inside the note root and the workspace** — uploaded memory payloads are written
   under `<doc>/notes/<rootId>/file-memory/` with an atomic index at `<rootId>/file-memory.json`
-  (name sanitized and capped, ≤50 entries per root, ≤ `maxUploadBytes` each, ≤1200-character text
+  (name sanitized and capped, ≤100 entries per root, ≤ `maxUploadBytes` each, ≤5000-character text
   preview, never parsed for binaries), surfaced by the `file-memory` routes and injected as a
   `[file-memory]` block whose budget is the existing note-attachments budget (0 = unlimited). Child
   notes inherit visibility, not copies; removing an entry detaches it from one note and only the last
@@ -941,9 +941,9 @@ submit macOS evidence: [PLATFORMS.md](PLATFORMS.md).
   per request (raw body + `?name=`), names are sanitized and same-name overwrites. Listing/URLs reuse
   the read-only document file-content route, so a file deleted from disk disappears from the list. The
   `[attachments-context]` block is omitted entirely when the note has no attachments.
-- **File memory**: ≤50 entries per note root (the server counts every entry of the root, while the
+- **File memory**: ≤100 entries per note root (the server counts every entry of the root, while the
   workbench counts the current note's visible entries, so a full root can reject an upload while the
-  panel shows fewer than 50), ≤ `maxUploadBytes` per file, and 1200-character previews for text files
+  panel shows fewer than 100), ≤ `maxUploadBytes` per file, and 5000-character previews for text files
   only — PDFs/images/binaries keep an empty preview and are never parsed. There is no dedicated
   file-memory content-download route in this version: the workbench opens the text preview or shows a
   binary hint with the path, and the full content is reached through the note agent's file tools or
@@ -1080,7 +1080,7 @@ npm run ci              # all of the above
   `tools/test_model_settings.mjs`; the Models panel is covered by `tools/test_models_ui.mjs` and the
   reader Auto-align/highlight contract by `tools/test_reader_align.mjs` (static source checks plus a
   DOM-shim behavioural test). The persistent file memory is covered at the storage layer by
-  `tools/test_file_memory.mjs` (overwrite, 50-entry limit, previews, inheritance, reference-counted
+  `tools/test_file_memory.mjs` (overwrite, 100-entry limit, previews, inheritance, reference-counted
   detach, path escapes, atomic and concurrent writes, old-data empty read), through the real note
   routes, tools and graph artifacts in `tools/test_host.mjs`, and the notes-panel UI by
   `tools/test_workbench_memory.mjs` (static + DOM-shim behaviour).
@@ -1107,7 +1107,7 @@ npm run ci              # all of the above
   always built from the tag commit, never from a branch HEAD. See [RELEASES.md](RELEASES.md).
 - **Current distribution is GitHub Releases, not npm.** npm publishing is paused, so each release page
   carries a platform-labelled downloadable tarball (for example
-  `dsh-paper-translator-1.13.0-windows.tgz` under *dsh-paper-translator 1.13.0 (Windows)*). Release
+  `dsh-paper-translator-1.13.1-windows.tgz` under *dsh-paper-translator 1.13.1 (Windows)*). Release
   titles and asset names always name the platform; the macOS line publishes
   `dsh-paper-translator-<version>-macos.tgz` as a separate `(macOS)` release after it adapts the same
   version, and no Linux build is published for this version. Install the tarball as a local DSH package

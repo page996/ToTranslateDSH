@@ -1,6 +1,6 @@
 {
   "name": "@page996/dsh-paper-translator",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "private": false,
   "description": "Paper PDF translation, material library and bilingual reading workbench for DeepSeek Harness: formula-aware extraction, web-verified terminology, LaTeX-typeset PDF/HTML/Markdown, document-scoped notes with a host-authoritative graph, a persistent per-note file memory and an evidence tree.",
   "type": "module",
