@@ -181,7 +181,7 @@ jobs:
           - The runtime, PyMuPDF and the Chromium browser are detected live on every start; missing items are installed from the plugin's **Environment** panel, so nothing is hardcoded to a machine.
           - The interpreter shipped with DSH Desktop is probed (detected from \`DSH_PRIMARY_RUNTIME\`), and the Apple \`/usr/bin/python3\` shim is skipped when the Command Line Tools are absent (it pops a modal installer dialog).
           - A venv built from an \`.app\`-bundled interpreter is created with \`--copies\` and its private copy is ad-hoc re-signed, because the hardened-runtime signature otherwise refuses to load pip-installed wheels (PyMuPDF) on macOS.
-          - Agent tool calls accept the calling Session's working directory, so a PDF in the session workspace is no longer rejected as "outside the workspace".
+          - Source PDFs stay inside the plugin workspace on macOS too; the Session-cwd fallback was removed, so a path outside the workspace is rejected consistently.
           - The PyMuPDF fallback PDF finds macOS CJK fonts (\`/System/Library/Fonts/Supplemental\`, \`Hiragino Sans GB\`, \`Arial Unicode\`) and skips collections it cannot embed instead of failing later.
 
           ## Install
