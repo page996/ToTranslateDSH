@@ -551,10 +551,16 @@ await check('environment discovery prefers an interpreter that already has the m
     return report;
   };
 
-  // A bare `python3` comes first on PATH, but `python` already has PyMuPDF.
+  // The candidate order differs per platform (Windows probes `python` before
+  // `python3`), so the bare interpreter is whichever name comes first there; the
+  // ready one must always be the later candidate for the preference to matter.
+  const bareName = process.platform === 'win32' ? 'python' : 'python3';
+  const readyName = process.platform === 'win32' ? 'python3' : 'python';
+
+  // A bare interpreter comes first on PATH, but the later one already has PyMuPDF.
   const prefersReady = await makeEnvironment(async (value) => {
-    if (value === 'python3') return 'fake-bare';
-    if (value === 'python') return 'fake-ready';
+    if (value === bareName) return 'fake-bare';
+    if (value === readyName) return 'fake-ready';
     throw new Error(`${value} not found`);
   });
   assert.equal(prefersReady.python.path, 'fake-ready', 'discovery must pick the interpreter that already satisfies the modules');
@@ -567,7 +573,7 @@ await check('environment discovery prefers an interpreter that already has the m
 
   // Only a bare interpreter exists: it becomes the base for the install flow.
   const fallback = await makeEnvironment(async (value) => {
-    if (value === 'python3') return 'fake-bare';
+    if (value === bareName) return 'fake-bare';
     throw new Error(`${value} not found`);
   });
   assert.equal(fallback.python.path, 'fake-bare');

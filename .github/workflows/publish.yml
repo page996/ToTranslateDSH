@@ -2,8 +2,11 @@ name: Publish
 
 on:
   push:
-    tags:
-      - 'v*'
+    # The macOS adaptation of the current version releases through release.yml
+    # under a `v<version>-macos` tag; that tag must not run the (paused) npm
+    # publisher, whose tag check is `v` + package.json version only.
+    tags-ignore:
+      - 'v*-macos'
   workflow_dispatch:
     inputs:
       publish:
