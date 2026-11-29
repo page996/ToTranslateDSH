@@ -188,7 +188,7 @@ Recommended repository settings (Settings → Branches / Tags):
 ## Local worktrees
 
 ```bash
-git worktree add ../ToTranslateDSH-macos macos-1.13.0   # macOS line next to the Windows checkout
+git worktree add ../ToTranslateDSH-macos macos-1.12.0   # current macOS line; create the next line inside
 git worktree list
 git worktree remove ../ToTranslateDSH-macos             # when the work is merged and pushed
 ```

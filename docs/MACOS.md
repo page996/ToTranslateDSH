@@ -36,9 +36,11 @@ Keep the Windows checkout on `main` untouched; work on the macOS line in a separ
 ```bash
 cd <parent-of-the-repository>
 git fetch origin --tags
-git worktree add ../ToTranslateDSH-macos macos-1.13.0
+git worktree add ../ToTranslateDSH-macos macos-1.12.0   # current macOS line; create the next line below
 cd ../ToTranslateDSH-macos
-git status          # clean worktree on the macOS line
+git switch -c macos-1.13.0                             # sync target for the current Windows version
+git merge origin/main
+git status          # clean worktree on the new macOS line
 ```
 
 - For a new version line, create the branch from the previous line and merge `main` (see

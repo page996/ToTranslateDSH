@@ -209,7 +209,7 @@ jobs:
 
           Release lines and process: https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/RELEASES.md
 
-          The macOS build of ${RELEASE_VERSION} is published as a separate \`(macOS)\` release; this workflow never touches it.
+          The macOS build of ${RELEASE_VERSION} will be published as a separate \`(macOS)\` release once the \`macos-${RELEASE_VERSION}\` line is synced; this workflow never touches it.
           EOF
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" "${RELEASE_ASSET}" "${RELEASE_ASSET}.sha256" --clobber
