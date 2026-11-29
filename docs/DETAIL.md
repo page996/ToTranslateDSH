@@ -979,7 +979,7 @@ npm run ci              # all of the above
   tag): it first proves the real macOS toolchain on a `macos-latest` runner
   (`tools/ci/check-macos-toolchain.mjs`: env probe → synthetic-paper extraction → renderer → the exact
   headless-Chrome argv used for the delivered PDF), then verifies the tag equals `v` + `package.json`
-  version, runs the workflow lint, `node --check`, `python -m py_compile`, the strict mocked suite, the
+  version + `-macos`, runs the workflow lint, `node --check`, `python -m py_compile`, the strict mocked suite, the
   hygiene gate and the tarball audit, and builds
   `dsh-paper-translator-<version>-macos.tgz` plus its SHA-256 and attaches both to a separate
   `(macOS)` release for that tag. The release tag must be `v` + version + `-macos`, so the Windows

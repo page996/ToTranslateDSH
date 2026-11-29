@@ -20,7 +20,7 @@ branch `macos-1.12.0`).
 2. **The macOS tag ends in `-macos`** and the release workflow refuses anything that is not
    `v` + `package.json` version + `-macos`, so a Windows tag/release can never be overwritten.
 3. **The Windows line is never edited from the macOS branch.** `main` keeps the Windows source; the
-   macOS deltas live only on `macos-<version>` (five runtime files plus gates and docs).
+   macOS deltas live only on `macos-<version>` (four runtime files plus tests/workflows and docs).
 4. **Each line has its own CI.** A push to `macos-*` runs `ci-macos.yml`; a push to `main` runs
    `ci.yml`. Neither workflow runs the other line's release.
 5. **A macOS release is gated by a real macOS run.** `release-macos.yml` first runs the
@@ -62,11 +62,12 @@ git push origin HEAD:macos-<version>
 ```bash
 cd ../ToTranslateDSH-macos
 git fetch origin
-git merge origin/main                      # take the Windows changes; resolve version/docs
+git switch -c macos-1.12.1              # new version line
+git merge origin/main                   # take the Windows changes; resolve version/docs
 node tools/test_platform.mjs && npm run ci
-git push origin HEAD:macos-1.12.1
+git push -u origin macos-1.12.1
 git tag -a v1.12.1-macos -m "dsh-paper-translator 1.12.1 (macOS)"
-git push origin v1.12.1-macos              # release-macos.yml builds + attaches the asset
+git push origin v1.12.1-macos           # release-macos.yml builds + attaches the asset
 ```
 
 ### A macOS-only fix inside the same version
@@ -79,12 +80,30 @@ git tag -f -a v<version>-macos -m "dsh-paper-translator <version> (macOS)"
 git push -f origin v<version>-macos        # release-macos.yml re-uploads with --clobber
 ```
 
+Moving a published tag rewrites what the release points at and defeats reproducible downloads;
+prefer cutting a new **patch version for both lines** when a user-visible fix must replace an
+already-published asset. Keep the force-move path only for a provably build-only/docs correction,
+and record the old/new asset SHA-256 in the release notes.
+
 The Windows tag/release of that version is never touched by either action.
 
 ### Releasing the Windows line
 
-Unchanged: `main` keeps the Windows source; its release is prepared from `main` (npm publishing in
-`publish.yml` is paused for this version, so the `-windows` asset is attached to its own release).
+`main` keeps the Windows source. Until a `release-windows.yml` exists, prepare it manually:
+
+```bash
+# on main, after the version bump/tests and tag push
+npm run ci
+npm pack
+mv ./*.tgz dsh-paper-translator-<version>-windows.tgz
+sha256sum dsh-paper-translator-<version>-windows.tgz > dsh-paper-translator-<version>-windows.tgz.sha256
+gh release create v<version> dsh-paper-translator-<version>-windows.tgz* \
+  --title "dsh-paper-translator <version> (Windows)" --notes-file <notes>
+```
+
+A future `release-windows.yml` should mirror `release-macos.yml`: trigger on `v*` tags excluding
+`v*-macos`, verify the tag equals `v` + `package.json` version, check out that tag, run the gates,
+build the `-windows.tgz` + SHA-256 and create/update the `(Windows)` release.
 
 ## Shared code vs macOS deltas
 

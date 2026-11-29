@@ -37,6 +37,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # A manual dispatch must build the tag named in `inputs.tag`, not the
+          # default-branch HEAD; a tag push checks out its own tag ref.
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -65,6 +69,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # See the macOS gate above: dispatch builds the requested tag, and a
+          # tag push builds that tag. The asset can therefore never be built
+          # from a branch HEAD and attached to another tag's release.
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -80,12 +89,17 @@ jobs:
       # asset can never claim a version the Windows release does not share.
       - name: Resolve and verify the macOS release tag
         shell: bash
+        env:
+          # Never interpolate a workflow input into a shell script body; values
+          # arrive through the environment and are validated before use.
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
-          else
-            tag="${GITHUB_REF_NAME}"
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-macos$ ]]; then
+            echo "::error title=invalid macOS tag::tag '${tag}' must match v<major>.<minor>.<patch>-macos"
+            exit 1
           fi
           version=$(node -p "require('./package.json').version")
           expected="v${version}-macos"
@@ -185,6 +199,7 @@ jobs:
             gh release edit "${RELEASE_TAG}" --title "dsh-paper-translator ${RELEASE_VERSION} (macOS)" --notes-file "${notes}"
           else
             gh release create "${RELEASE_TAG}" "${RELEASE_ASSET}" "${RELEASE_ASSET}.sha256" \
+              --verify-tag \
               --title "dsh-paper-translator ${RELEASE_VERSION} (macOS)" --notes-file "${notes}"
           fi
           rm -f "${notes}"

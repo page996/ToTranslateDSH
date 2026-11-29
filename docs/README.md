@@ -17,7 +17,8 @@ root holds the landing pages; this index points at the document that answers eac
 
 Quick pointers:
 
-- Install from a GitHub Release (one platform-neutral tarball), first run and the package name → [`../README.md`](../README.md) → *Install*.
+- Install from the release for your platform (`dsh-paper-translator-<version>-windows.tgz` /
+  `dsh-paper-translator-<version>-macos.tgz`), first run and the package name → [`../README.md`](../README.md) → *Install*.
 - Product capabilities (extraction, translation, reader, notes, graph, evidence, skills) →
   [`DETAIL.md`](DETAIL.md) → *Contents*.
 - Host state on disk (jobs, library, document workspaces, notes, graph, evidence) →

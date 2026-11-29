@@ -28,7 +28,7 @@ import { spawn } from 'node:child_process';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   CHROMIUM_COMMANDS,
@@ -251,7 +251,7 @@ async function main() {
       '--virtual-time-budget=12000',
       `--user-data-dir=${profile}`,
       `--print-to-pdf=${target}`,
-      new URL(`file://${printHtml}`).href,
+      pathToFileURL(printHtml).href,
     ], { timeoutMs: 4 * 60_000 });
     const pdf = await fsp.readFile(target).catch(() => null);
     await fsp.rm(profile, { recursive: true, force: true }).catch(() => {});

@@ -119,6 +119,29 @@ function lintWorkflow(relPath, text) {
   if (usesLines === 0) fail(relPath, 1, 'workflow declares no action steps');
 }
 
+function lintReleasePolicies(relPath, text) {
+  // PT-17/18 regression guards for the two release-line workflows.
+  if (relPath.endsWith('publish.yml')) {
+    if (/^ *tags-ignore:/m.test(text)) {
+      fail(relPath, 1, 'publish.yml must keep the positive "tags: [v*]" whitelist; tags-ignore alone widens the trigger');
+    }
+    if (!/^ *tags:\s*$/m.test(text) || !/^\s*- 'v\*'/m.test(text) || !text.includes("!v*-macos")) {
+      fail(relPath, 1, "publish.yml must trigger on tags 'v*' and exclude '!v*-macos'");
+    }
+  }
+  if (relPath.endsWith('release-macos.yml')) {
+    const refExpression = "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}";
+    if (text.split(refExpression).length - 1 < 2) {
+      fail(relPath, 1, 'release-macos.yml must check out the dispatched tag in both jobs (checkout ref is missing)');
+    }
+    text.split(/\r?\n/).forEach((line, index) => {
+      if (!line.includes('${{ inputs.tag }}')) return;
+      if (/ref:|INPUT_TAG:|description:/.test(line)) return;
+      fail(relPath, index + 1, 'workflow_dispatch input must be passed through ref/env, never interpolated directly into run:');
+    });
+  }
+}
+
 let workflowFiles = [];
 try {
   workflowFiles = fs.readdirSync(WORKFLOW_DIR).filter((name) => /\.ya?ml$/i.test(name)).sort();
@@ -133,7 +156,10 @@ if (workflowFiles.length === 0) {
 }
 
 for (const name of workflowFiles) {
-  lintWorkflow(`.github/workflows/${name}`, fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8'));
+  const relPath = `.github/workflows/${name}`;
+  const text = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8');
+  lintWorkflow(relPath, text);
+  lintReleasePolicies(relPath, text);
 }
 
 if (failures > 0) {

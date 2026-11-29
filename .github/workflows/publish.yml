@@ -2,11 +2,12 @@ name: Publish
 
 on:
   push:
-    # The macOS adaptation of the current version releases through release-macos.yml
-    # under a `v<version>-macos` tag; that tag must not run the (paused) npm
-    # publisher, whose tag check is `v` + package.json version only.
-    tags-ignore:
-      - 'v*-macos'
+    # Keep the original v-prefixed tag whitelist and exclude the macOS release
+    # tag. Using only `tags-ignore` here would widen the trigger to every tag
+    # that is not `v*-macos`, including non-version tags.
+    tags:
+      - 'v*'
+      - '!v*-macos'
   workflow_dispatch:
     inputs:
       publish:

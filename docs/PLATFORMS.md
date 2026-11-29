@@ -12,13 +12,15 @@ supported/unsupported label.
 | Platform | Status | What is verified | Notes |
 |---|---|---|---|
 | Windows | **Verified** | Full pipeline on the maintainer's machine: DSH host, `python/env_probe.py` detection, PyMuPDF extraction, headless-Chrome PDF print, and the full mocked suite. | The reference platform. |
-| macOS | **Verified (1.12.0 macOS build)** | Real DSH Desktop host on macOS 27 (arm64): live environment detection (local Python 3.9.6 + PyMuPDF 1.26.5, Google Chrome 156); a full 15-page paper translated end-to-end through the material library (112/112 blocks, 14 glossary terms, headless-Chrome `translated.pdf`); a five-node real notes/随笔 tree with its graph; the `tools/test_pipeline.mjs` end-to-end run, the full mocked suite and `tools/test_platform.mjs`. | The Windows 1.12.0 release stays unchanged; macOS ships as a separate `(macOS)` release with the same version number. See *macOS verification run* below. |
+| macOS | **Verified (1.12.0 macOS build)** | Real DSH Desktop host on macOS 27 (arm64): live environment detection (local Python 3.9.6 + PyMuPDF 1.26.5, Google Chrome 156); a full 15-page paper translated end-to-end through the material library (112/112 blocks, 14 glossary terms, headless-Chrome `translated.pdf`); a six-node real notes/随笔 tree with its graph; the `tools/test_pipeline.mjs` end-to-end run, the full mocked suite and `tools/test_platform.mjs`. | The Windows 1.12.0 release stays unchanged; macOS ships as a separate `(macOS)` release with the same version number. See *macOS verification run* below. |
 | Linux | **Unverified, not maintained** | Not tested in this release and currently not a maintenance target. The platform detection code and the mocked `ubuntu-latest` CI branch are retained. | The CI job proves branches only, not a real run. No Linux support is claimed. |
 
-CI (including the `macos-latest` job) proves platform branches and mocked behaviour only — it does
-not start DSH and does not run PyMuPDF or Chrome. The macOS row above is **not** a CI claim: it comes
-from a real DSH installation on the platform. The Linux detection candidates below are kept so the
-existing code paths keep working; they are not a support statement for this release.
+CI (`verify` / `cross-platform`, including the `macos-latest` cross-platform job) proves platform
+branches and mocked behaviour only: those jobs do not start DSH and do not run PyMuPDF or Chrome. The
+macOS release line's separate `macos-toolchain` job (`ci-macos.yml`) *does* install PyMuPDF on
+`macos-latest` and run the real env-probe/extract/render/headless-Chrome gate; the macOS row above
+comes from a real DSH installation on the platform. The Linux detection candidates below are kept so
+the existing code paths keep working; they are not a support statement for this release.
 
 ### What the plugin never assumes
 
@@ -146,7 +148,7 @@ Three layers, from strongest to weakest:
 | Real extraction | 15-page arXiv paper → 170 blocks (73 paragraphs, 24 headings, 5 equations, 5 figures, 4 tables, 41 references), 5/5 KaTeX-safe equations |
 | Real translation job (material library) | Full paper through the real pipeline on the live model route: 112/112 text blocks translated (one split-retry batch and one audit round), 14 glossary terms with 13 web-verified, 5 equations, `translated.pdf` printed by `chromium-headless-katex`, 16 pages; 331 s end-to-end; `verify_extraction` PASS (379 checks), `verify_render` PASS (21 checks, 58 formula bands, median glyph 11.31 pt) |
 | Real notes / 随笔 system | A six-node tree built from self-designed questions (root overview → scale-dot-product formula → multi-head detail; root → BLEU/training-cost results → ablation study; plus an evidence-writing child): every node is a real DSH session with scope-local article tools, auto-named from its question; the host-authoritative graph reported 6 nodes / 5 edges; note detail returned a 39-message transcript; the last turn used `article_segment` / `article_search` / `article_read` / `evidence_add` / `evidence_query` / `graph_query` and left one content-addressed evidence entry (`ev_901d4c51e6d21f3d`, tags `bleu`, `training-cost`) with 1 link in the document evidence tree |
-| Tests | `node tools/test_platform.mjs` (18 checks), `PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs` (21 suites), `node tools/test_pipeline.mjs` (real Python + real Chrome end-to-end) all pass |
+| Tests | `node tools/test_platform.mjs` (19 checks), `PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs` (21 suites), `node tools/test_pipeline.mjs` (real Python + real Chrome end-to-end) all pass |
 
 **Linux real runtime — unverified and not a maintained target** — its detection code is retained,
 but this release does not maintain Linux and makes no Linux support claim. To report evidence for a
