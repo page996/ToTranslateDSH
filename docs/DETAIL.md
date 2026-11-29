@@ -354,7 +354,7 @@ still loads (pure normalization does not query the catalog), but the next save v
 
 **Limits of this release.** There is no connectivity test (`POST /models/test` is not implemented): a
 configured route is exercised by the first real translation or note turn, and an unusable route
-surfaces through the normal job/note error path. The panel requires plugin 1.11.0; against an older
+surfaces through the normal job/note error path. The panel requires plugin 1.12.0; against an older
 Host (`404`/`405`/`501`) it shows a readable “not enabled” state and leaves the other tabs untouched.
 
 ## Architecture
@@ -464,7 +464,7 @@ described in [Reference and context markers](#reference-and-context-markers).
 
 | Area | Endpoints |
 |---|---|
-| health | `GET /api/health` — `version` (plugin version, currently `1.11.0`), `codegen` (host reload probe, currently `v1.22.0-unlimited-budgets-auto-align`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
+| health | `GET /api/health` — `version` (plugin version, currently `1.12.0`), `codegen` (host reload probe, currently `v1.22.0-unlimited-budgets-auto-align`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
 | model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
 | skills (runtime store) | `GET/POST /api/skills`; `GET/PATCH/DELETE /api/skills/<id>`; `POST /api/skills/preview` (`{mode, skill?, skills?}`, same context builder as real injection; full text, `budget.maxChars:0` = unlimited); `POST /api/skills/restore` |
 | inputs | `GET /api/pdfs`; `POST /api/upload?name=` |

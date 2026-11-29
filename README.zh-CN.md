@@ -16,7 +16,7 @@ Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验�
 
 ## 安装
 
-当前版本：**1.11.0**。
+当前版本：**1.12.0**。
 
 ```bash
 dsh plugin --profile <name> add @page996/dsh-paper-translator
@@ -87,7 +87,7 @@ dsh plugin --profile <name> add @page996/dsh-paper-translator
   新的“不限制”默认值。
 - API Key 写入 DSH 凭据服务，不写日志、不回显到浏览器；若某个服务商没有声明的凭据引用，需要先在
   DSH 的模型设置里配置它。
-- 该面板需要插件 **1.11.0**；在旧 Host 上会显示可读的“未启用”降级状态。
+- 该面板需要插件 **1.12.0**；在旧 Host 上会显示可读的“未启用”降级状态。
 - 本版本没有连通性测试按钮：配置好的路由会在第一次真实翻译或随笔回合中被使用。完整字段与校验规则见
   [DETAIL → 模型设置与 API Key](docs/DETAIL.zh.md#model-settings-and-api-keys)。
 

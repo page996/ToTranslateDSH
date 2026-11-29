@@ -20,7 +20,7 @@ Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requi
 
 ## Install
 
-Current release: **1.11.0**.
+Current release: **1.12.0**.
 
 ```bash
 dsh plugin --profile <name> add @page996/dsh-paper-translator
@@ -103,7 +103,7 @@ model, reasoning tier, four context budgets and turn timeout), plus provider **A
   the new unlimited defaults.
 - API keys are written to the DSH credential store, never logged and never returned to the browser;
   a provider without a declared credential reference must be configured in the DSH Models settings.
-- The panel requires plugin **1.11.0**; on an older Host it shows a graceful “not enabled” state.
+- The panel requires plugin **1.12.0**; on an older Host it shows a graceful “not enabled” state.
 - This release has no connectivity test button: the configured route is exercised by the first real
   translation or note turn. Full field list and validation rules:
   [DETAIL → Model settings and API keys](docs/DETAIL.md#model-settings-and-api-keys).
