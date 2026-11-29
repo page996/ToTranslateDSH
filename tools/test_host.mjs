@@ -2870,6 +2870,13 @@ if (pathJobRes.status !== 200 || pathJobRes.json.job.docId !== importedDoc.id) {
 }
 const pathJobState = await waitJobTerminal(pathJobRes.json.job.id);
 if (!['failed', 'cancelled'].includes(pathJobState.status)) throw new Error('path-based mocked job did not fail fast');
+// PT-19: source PDFs stay inside the plugin workspace; a Session working
+// directory is never an implicit second read root.
+const outsideWorkspacePdf = path.join(os.tmpdir(), 'pt19-outside-workspace.pdf');
+const outsideSourceRes = await callJson('POST', '/paper-translator/api/jobs', { path: outsideWorkspacePdf });
+if (outsideSourceRes.status !== 400 || !/inside the workspace/.test(String(outsideSourceRes.json?.error ?? outsideSourceRes.body))) {
+  throw new Error(`a source PDF outside the workspace must be rejected with 400: ${outsideSourceRes.status} ${outsideSourceRes.body}`);
+}
 // T5 contract §3: maxTerms=0/omitted means "the model decides"; explicit values
 // keep the legacy 4-64 soft-cap semantics (never a hard backend cap).
 async function createJobWithMaxTerms(payload) {

@@ -114,7 +114,7 @@ Windows release. The deltas are limited to:
 |---|---|
 | `lib/env.js` | interpreter/browser discovery on macOS: DSH Desktop runtime detection, Apple CLT shim guard, venv `--copies` + ad-hoc re-sign for `.app` interpreters, "prefer the ready interpreter" |
 | `lib/pipeline.js` | candidate lists, `.app` bundle expansion for `chromePath`, first-run flags for the headless print |
-| `index.js` | live environment check at startup; agent-tool source paths accept the Session working directory |
+| `index.js` | live environment check at startup; source PDFs stay restricted to the plugin workspace |
 | `python/render_paper.py` | fallback-PDF CJK font discovery (macOS font directories, embeddability check) |
 | `tools/` + `.github/workflows/` | the macOS toolchain gate, platform assertions and the macOS CI/release workflows |
 

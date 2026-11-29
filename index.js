@@ -1501,65 +1501,21 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   /**
-   * Directories a source PDF may be read from.
+   * Resolve a source PDF inside the plugin workspace only.
    *
-   * The plugin workspace (`workspaceDir` config, else the Host's
-   * `workingDirectory.defaultDirectory`) is the deployment fallback, not the
-   * directory a Session is browsing: on macOS the Desktop host reports the
-   * profile directory there. A tool call therefore also accepts the calling
-   * Session's current directory, resolved live through the Host's
-   * working-directory Service, so a PDF the user can see in the workspace is
-   * not rejected as "outside the workspace" on one platform only.
+   * The workspace (`workspaceDir`, else the Host's `workingDirectory.defaultDirectory`)
+   * is the single source root: a PDF outside it is rejected even when the calling
+   * Session's current directory happens to contain it. This is the same boundary
+   * on every platform; macOS uses the workspace like Windows instead of widening
+   * the agent tool's read scope to the Session cwd.
    */
-  async function sourceSearchRoots(exec) {
-    const roots = [workspaceRoot];
-    try {
-      if (exec && exec.agent !== undefined) {
-        const service = ctx.get('workingDirectory');
-        const directory = await service?.ensure?.(exec.agent, exec.signal);
-        const text = typeof directory === 'string' ? directory.trim() : '';
-        if (text) {
-          const resolved = path.resolve(text);
-          const seen = roots.some((root) => path.resolve(root) === resolved);
-          if (!seen) roots.push(resolved);
-        }
-      }
-    } catch (error) {
-      log(`source roots: could not resolve the session directory: ${error?.message ?? error}`);
-    }
-    return roots;
-  }
-
-  async function resolveSourcePath(input, exec) {
+  function resolveSourcePath(input) {
     const value = String(input ?? '').trim();
     if (!value) throw new Error('a PDF path is required');
-    const roots = await sourceSearchRoots(exec);
-    const absolute = path.isAbsolute(value) ? path.resolve(value) : null;
-    if (absolute) {
-      const contained = roots.map((root) => ensureInside(root, absolute)).find(Boolean);
-      if (!contained) {
-        throw new Error(
-          `the PDF must be inside the workspace or the session working directory (searched: ${roots.join(', ')})`,
-        );
-      }
-      return validateSourceFile(contained, value);
-    }
-    // A relative path is tried against every allowed root, so `papers/x.pdf`
-    // resolves the same way from the plugin workspace and from a Session that
-    // runs in a different directory.
-    const tried = [];
-    for (const root of roots) {
-      const candidate = ensureInside(root, path.resolve(root, value));
-      if (!candidate) continue;
-      try {
-        const stat = fs.statSync(candidate);
-        if (stat.isFile()) return validateSourceFile(candidate, value);
-        tried.push(`${candidate} (not a file)`);
-      } catch {
-        tried.push(`${candidate} (not found)`);
-      }
-    }
-    throw new Error(`PDF not found: ${value}${tried.length ? ` (tried ${tried.join(', ')})` : ''}`);
+    const absolute = path.isAbsolute(value) ? path.resolve(value) : path.resolve(workspaceRoot, value);
+    const contained = ensureInside(workspaceRoot, absolute);
+    if (!contained) throw new Error('the PDF must be inside the workspace');
+    return validateSourceFile(contained, value);
   }
 
   function validateSourceFile(contained, shown) {
@@ -1594,7 +1550,7 @@ export function apply(ctx, rawConfig = {}) {
     return null;
   }
 
-  async function createJob(request = {}, exec) {
+  async function createJob(request = {}) {
     // Environment gate: a translation cannot start before the local runtime is
     // ready. The report is cached, so this costs nothing after the first check.
     await environment.requirePython();
@@ -1610,7 +1566,7 @@ export function apply(ctx, rawConfig = {}) {
       source = { absolute: resolved.absolutePath, stat: resolved.stat };
       docId = resolved.document.id;
     } else {
-      source = await resolveSourcePath(request.path, exec);
+      source = resolveSourcePath(request.path);
       // Path-based creation stays compatible; if the path already belongs to a
       // library document, record the link so the viewer can associate the job.
       const matched = await library.findDocumentByPath(source.absolute).catch(() => null);
@@ -6161,7 +6117,7 @@ export function apply(ctx, rawConfig = {}) {
         equationRepair: args.equation_repair,
         qaMode: args.qa_mode,
         reasoningEffort: args.reasoning_effort,
-      }, exec);
+      });
       const settled = await waitForJob(job.id, exec.signal).catch((error) => {
         // The cooperative deadline (or an explicit cancel) aborts the caller
         // signal; keep the job status semantics exactly as before, but tell the
