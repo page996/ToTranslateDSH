@@ -802,6 +802,11 @@ npm run ci              # 以上全部
   输入字面为 `publish` 时才发布）：它校验 tag 等于 `v` + `package.json` 版本，运行同样的
   测试/卫生/pack 检查，然后用 `npm publish --provenance --access public` 发布。缺少 `NPM_TOKEN`
   密钥时会打印跳过提示并仍然成功；添加密钥后重跑即可发布。
+- **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用，因此每个 release 页面附带按平台命名的
+  可下载 tarball（例如 *dsh-paper-translator 1.12.0 (Windows)* 下的
+  `dsh-paper-translator-1.12.0-windows.tgz`）。release 标题和资产名都会注明平台；macOS 版在验证后
+  单独以 `(macOS)` release 发布，本版本不提供 Linux 构建。tarball 作为本地 DSH 包安装
+  （`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的本地路径安装），然后重载 DSH。
 - `assets/reader-sample.json` 是**完全合成的演示样本**（两页虚构论文），供 `reader.html?mock=1`
   使用；不含任何真实出版物材料。仓库不包含用户论文、任务或随笔。
 - `tools/ci/check-repo-hygiene.mjs` 扫描已跟踪文件中的真实论文/任务痕迹、绝对本机路径与凭据；

@@ -20,15 +20,21 @@ Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requi
 
 ## Install
 
-Current release: **1.12.0**.
+Current **Windows** release: **1.12.0**. macOS will be published as a separate release after
+validation; there is no Linux build for this version.
 
-```bash
-dsh plugin --profile <name> add @page996/dsh-paper-translator
-```
+Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-The package is published in the `@page996` scope as `@page996/dsh-paper-translator`. The unscoped
-npm name `dsh-paper-translator` is already used by another author, so the scoped name is canonical
-and may change in a future release.
+1. Download `dsh-paper-translator-1.12.0-windows.tgz` from the
+   [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
+2. Install it as a local DSH package, for example:
+   ```bash
+   dsh plugin --profile <name> add <path-to-tgz>
+   ```
+   or use the local-path install in the DSH Plugins page.
+3. Reload DSH.
+
+The package is named `@page996/dsh-paper-translator`; npm registry publishing is paused for now.
 
 ## Quick start (60 seconds)
 

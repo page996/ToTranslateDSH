@@ -16,7 +16,7 @@ root holds the landing pages; this index points at the document that answers eac
 
 Quick pointers:
 
-- Install, first run and the npm scope of the package → [`../README.md`](../README.md) → *Install*.
+- Install from a GitHub Release (Windows build), first run and the package name → [`../README.md`](../README.md) → *Install*.
 - Product capabilities (extraction, translation, reader, notes, graph, evidence, skills) →
   [`DETAIL.md`](DETAIL.md) → *Contents*.
 - Host state on disk (jobs, library, document workspaces, notes, graph, evidence) →

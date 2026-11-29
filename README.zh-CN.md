@@ -16,14 +16,20 @@ Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验�
 
 ## 安装
 
-当前版本：**1.12.0**。
+当前 **Windows** 版：**1.12.0**。macOS 版会在验证后单独发布；此版本没有 Linux 构建。
 
-```bash
-dsh plugin --profile <name> add @page996/dsh-paper-translator
-```
+目前通过 GitHub Releases 分发（npm 发布暂不可用）：
 
-包发布在 `@page996` scope 下，完整包名为 `@page996/dsh-paper-translator`。无 scope 的 npm 名
-`dsh-paper-translator` 已被其他作者占用，因此以带 scope 的包名为准，未来可能改名。
+1. 从[最新 Release](https://github.com/page996/ToTranslateDSH/releases/latest) 下载
+   `dsh-paper-translator-1.12.0-windows.tgz`。
+2. 作为本地 DSH 包安装，例如：
+   ```bash
+   dsh plugin --profile <name> add <path-to-tgz>
+   ```
+   或在 DSH 插件页面使用本地路径安装。
+3. 重载 DSH。
+
+包名仍为 `@page996/dsh-paper-translator`；npm registry 发布暂时停用。
 
 ## 60 秒快速开始
 

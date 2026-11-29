@@ -980,6 +980,13 @@ npm run ci              # all of the above
   `v` + `package.json` version, runs the same tests/hygiene/pack checks, then publishes with
   `npm publish --provenance --access public`. When the `NPM_TOKEN` secret is missing it prints a skip
   notice and still succeeds; add the secret and re-run to publish.
+- **Current distribution is GitHub Releases, not npm.** npm publishing is paused, so each release page
+  carries a platform-labelled downloadable tarball (for example
+  `dsh-paper-translator-1.12.0-windows.tgz` under *dsh-paper-translator 1.12.0 (Windows)*). Release
+  titles and asset names always name the platform; macOS builds will be separate `(macOS)` releases
+  after validation, and no Linux build is published for this version. Install the tarball as a local
+  DSH package (`dsh plugin --profile <name> add <path-to-tgz>`, or the Plugins page's local-path
+  install), then reload DSH.
 - `assets/reader-sample.json` is a **fully synthetic demo sample** (a 2-page fictional paper) used by
   `reader.html?mock=1`; it contains no material from any real publication. The repository ships no user
   papers, jobs or notes.
