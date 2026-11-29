@@ -2,7 +2,7 @@ name: Publish
 
 on:
   push:
-    # The macOS adaptation of the current version releases through release.yml
+    # The macOS adaptation of the current version releases through release-macos.yml
     # under a `v<version>-macos` tag; that tag must not run the (paused) npm
     # publisher, whose tag check is `v` + package.json version only.
     tags-ignore:

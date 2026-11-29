@@ -792,13 +792,13 @@ npm run ci              # 以上全部
   `resolvePython`/`resolveChrome` 顺序、无头 Chrome argv、工作区路径规则），模型配置由
   `tools/test_model_settings.mjs` 覆盖，模型面板由 `tools/test_models_ui.mjs` 覆盖，阅读器自动对齐/
   高亮契约由 `tools/test_reader_align.mjs` 覆盖（静态源码检查 + DOM shim 行为测试）。
-- CI（`.github/workflows/ci.yml`）在每次 push/PR 运行两个 job：`verify` 在 ubuntu-latest 上跑
+- CI（`.github/workflows/ci.yml`）负责 Windows 版本线，在每次 push/PR 运行两个 job：`verify` 在 ubuntu-latest 上跑
   Node 20 / 22 / 24 矩阵（workflow-YAML lint、对所有已跟踪 `.js`/`.mjs` 执行 `node --check`、
   `python -m py_compile`、严格模式 mocked 套件、仓库卫生门禁与 npm tarball 审计）；`cross-platform`
   在 `ubuntu-latest` / `macos-latest` / `windows-latest` 上跑 Node 22 + Python 3.12（同样的静态
   检查、`tools/test_platform.mjs`、严格 mocked 套件与卫生门禁）。`cross-platform` job 只证明平台分支
   与 mocked 套件——它不启动 DSH，也不运行 PyMuPDF 或 Chrome。
-- Release（`.github/workflows/release.yml`）在 `v*` tag 上运行（手动 dispatch 需指定已存在的 tag）：
+- 本线 Release（`.github/workflows/release-macos.yml`）在 `v*-macos` tag 上运行（手动 dispatch 需指定已存在的 tag）：
   先在 `macos-latest` 上跑真实 macOS 工具链（`tools/ci/check-macos-toolchain.mjs`：环境探测 → 合成论文
   提取 → 渲染器 → 与交付 PDF 完全相同的无头 Chrome 参数），通过后再校验 tag 等于
   `v` + `package.json` 版本，运行 workflow 校验、`node --check`、`python -m py_compile`、
@@ -814,7 +814,7 @@ npm run ci              # 以上全部
   *dsh-paper-translator 1.12.0 (Windows)*），该 release 保持不变。本 macOS 适配版保持**同一版本号**，
   以独立的 **(macOS)** release 发布（`dsh-paper-translator-1.12.0-macos.tgz`，
   *dsh-paper-translator 1.12.0 (macOS)*）。代码本身是纯 JavaScript 加 Python 脚本、无本地二进制；
-  差异只在本机运行时，插件每次启动都会实时探测。发布流程（`.github/workflows/release.yml`）在
+  差异只在本机运行时，插件每次启动都会实时探测。macOS 线的 CI（`.github/workflows/ci-macos.yml`）在 `macos-*` 推送时运行并额外包含真实 `macos-toolchain` job；发布流程（`.github/workflows/release-macos.yml`）在
   `v*-macos` tag 上运行：校验 tag 为 `v` + `package.json` 版本 + `-macos`、跑 workflow/测试/卫生/pack
   检查、构建 macOS tarball 并上传到它自己的 release；`publish.yml` 仍是（暂停的）npm 发布路径。
   tarball 作为本地 DSH 包安装（`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的本地路径

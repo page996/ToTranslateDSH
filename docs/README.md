@@ -12,6 +12,7 @@ root holds the landing pages; this index points at the document that answers eac
 | [`DETAIL.md`](DETAIL.md) | Full reference: capability detail, architecture, HTTP API surface, configuration, data directory layout, contracts and boundaries, reference markers, platforms, known limitations, development/tests/CI. |
 | [`DETAIL.zh.md`](DETAIL.zh.md) | 完整中文参考（与 `DETAIL.md` 结构一致）。 |
 | [`PLATFORMS.md`](PLATFORMS.md) | Platform support matrix and evidence layers (Windows verified, macOS verified in 1.12.0, Linux unverified and not maintained), runtime requirements, interpreter/browser discovery order (including the runtime shipped with DSH Desktop), common install locations, the macOS verification run, troubleshooting. |
+| [`RELEASES.md`](RELEASES.md) | The two release lines (Windows/macOS), their tags, assets, CI workflows, how each line is tested and maintained independently. |
 | [`ENVIRONMENT.md`](ENVIRONMENT.md) | Environment self-check: dependency list, install target, virtual-environment layout, mirrors, overrides, fonts and security notes. |
 
 Quick pointers:
@@ -42,6 +43,7 @@ Quick pointers:
 | [`DETAIL.zh.md`](DETAIL.zh.md) | 完整中文参考：功能细节、架构、HTTP API、配置、数据目录、契约边界、引用标记、平台、已知限制、开发与 CI。 |
 | [`DETAIL.md`](DETAIL.md) | 同一参考的英文版。 |
 | [`PLATFORMS.md`](PLATFORMS.md) | 平台支持矩阵与证据层级（Windows 已验证、macOS 等待用户验证、Linux 未验证且暂不维护）、运行需求、解释器/浏览器探测顺序、常见安装位置、如何提供 macOS 证据、排查。 |
+| [`RELEASES.md`](RELEASES.md) | 两条版本线（Windows/macOS）：tag、资产、CI 工作流，以及各自的独立测试与维护流程。 |
 | [`ENVIRONMENT.md`](ENVIRONMENT.md) | 环境自检：依赖清单、安装目标、虚拟环境结构、镜像源、覆盖项、字体与安全说明。 |
 
 快速定位：

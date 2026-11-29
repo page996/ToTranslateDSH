@@ -112,6 +112,13 @@ Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验�
 | macOS | **已验证（1.12.0）** | 真实 DSH Desktop 宿主（arm64）：实时环境检测找到本机 Python 与 Chrome；真实 PyMuPDF 提取 + 无头 Chrome 的 extract → translate → render → PDF 全链路通过；mock 套件与平台断言在同一台机器上通过。 |
 | Linux | **未验证，暂不列为维护目标** | 本版本未测试，当前不列为维护目标。平台探测代码与 CI 的 `ubuntu-latest` mocked 分支保留，但 CI 只证明分支逻辑，不代表真实运行。 |
 
+### 版本线
+
+Windows 与 macOS 是两条**版本号对齐**、但独立测试与独立发布的版本线：Windows 在 `main`
+（`ci.yml`、tag `v<版本>`、`-windows.tgz`），macOS 在 `macos-<版本>`（`ci-macos.yml`、tag
+`v<版本>-macos`、`-macos.tgz`，发布前必须通过真实 macOS 工具链 job）。规则、CI job 设计与维护流程见
+[docs/RELEASES.md](docs/RELEASES.md)。
+
 插件依赖本机 Python 3.8+（最低版本会被校验并在「环境」页反映；推荐 3.10+）与 Chromium 内核浏览器来
 输出 PDF（没有浏览器时只产出 HTML 与 Markdown）。插件自建虚拟环境中，Windows 的解释器路径是
 `Scripts\python.exe`，macOS/Linux 是 `bin/python`。本机信息没有写进代码：解释器、浏览器和工作区都在

@@ -131,6 +131,13 @@ model, reasoning tier, four context budgets and turn timeout), plus provider **A
 | macOS | **Verified (1.12.0)** | Real DSH Desktop host (arm64): live environment check found the local Python and Chrome, the full extract → translate → render → PDF pipeline passed with a real PyMuPDF extraction and a headless-Chrome PDF, and the mocked suite plus platform assertions pass on the same machine. |
 | Linux | **Unverified, not maintained** | Not tested in this release and currently not a maintenance target. The platform detection code and the mocked `ubuntu-latest` CI branch are retained, but CI proves branches only, not a real run. |
 
+### Release lines
+
+Windows and macOS are two version-aligned release lines that are tested and published independently:
+Windows on `main` (`ci.yml`, tag `v<version>`, `-windows.tgz`) and macOS on `macos-<version>`
+(`ci-macos.yml`, tag `v<version>-macos`, `-macos.tgz`, gated by a real macOS toolchain job). Rules,
+CI job layout and the maintenance playbook live in [docs/RELEASES.md](docs/RELEASES.md).
+
 The plugin runs on a local Python 3.8+ interpreter (the floor is enforced and reported in the
 Environment panel; 3.10+ recommended) and a Chromium-family browser for PDF output (without a browser
 only HTML and Markdown are produced). The private virtual environment uses `Scripts\python.exe` on

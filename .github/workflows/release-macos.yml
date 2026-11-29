@@ -8,7 +8,7 @@ name: Release macOS
 # `dsh-paper-translator-<version>-macos.tgz` to a separate `(macOS)` release.
 #
 # npm publishing stays in publish.yml (currently paused); this workflow never
-# publishes to a registry.
+# publishes to a registry. The macOS line's pull/push CI lives in ci-macos.yml.
 
 on:
   push:

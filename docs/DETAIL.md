@@ -968,14 +968,14 @@ npm run ci              # all of the above
   `tools/test_model_settings.mjs`; the Models panel is covered by `tools/test_models_ui.mjs` and the
   reader Auto-align/highlight contract by `tools/test_reader_align.mjs` (static source checks plus a
   DOM-shim behavioural test).
-- CI (`.github/workflows/ci.yml`) runs on every push/PR with two jobs: `verify` on ubuntu-latest with a
+- CI (`.github/workflows/ci.yml`) runs the Windows line on every push/PR with two jobs: `verify` on ubuntu-latest with a
   Node 20 / 22 / 24 matrix (workflow-YAML lint, `node --check` over every tracked `.js`/`.mjs`,
   `python -m py_compile`, the mocked suite in strict mode, the repository hygiene gate and the npm
   tarball audit), and `cross-platform` on `ubuntu-latest` / `macos-latest` / `windows-latest` with
   Node 22 + Python 3.12 (the same static checks, `tools/test_platform.mjs`, the strict mocked suite and
   hygiene). The cross-platform job proves the platform branches and the mocked suite only — it does not
   start DSH, PyMuPDF or Chrome.
-- Release (`.github/workflows/release.yml`) runs on `v*` tags (or a manual dispatch naming an existing
+- Release for this line (`.github/workflows/release-macos.yml`) runs on `v*-macos` tags (or a manual dispatch naming an existing
   tag): it first proves the real macOS toolchain on a `macos-latest` runner
   (`tools/ci/check-macos-toolchain.mjs`: env probe → synthetic-paper extraction → renderer → the exact
   headless-Chrome argv used for the delivered PDF), then verifies the tag equals `v` + `package.json`
@@ -996,7 +996,8 @@ npm run ci              # all of the above
   published as a separate `(macOS)` release (`dsh-paper-translator-1.12.0-macos.tgz`,
   *dsh-paper-translator 1.12.0 (macOS)*). The code itself is plain JavaScript plus the Python scripts
   with no native binaries; only the local runtime differs, and the plugin detects it on every start.
-  Release (`.github/workflows/release.yml`) runs on `v*-macos` tags, verifies the tag is
+  The macOS line's CI (`.github/workflows/ci-macos.yml`) runs on `macos-*` pushes and adds the real
+  `macos-toolchain` job; its release (`.github/workflows/release-macos.yml`) runs on `v*-macos` tags, verifies the tag is
   `v` + `package.json` version + `-macos`, runs the workflow/tests/hygiene/pack checks, builds the
   macOS tarball and attaches it to its own release; `publish.yml` remains the (paused) npm path.
   Install the tarball as a local DSH package (`dsh plugin --profile <name> add <path-to-tgz>`, or the

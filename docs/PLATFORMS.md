@@ -160,9 +160,9 @@ This macOS adaptation lives on its own branch and never edits the Windows releas
 | Rule | Detail |
 |---|---|
 | Version | Always identical to the Windows release (`package.json` `version`). The macOS build is published under `v<version>-macos` as `dsh-paper-translator-<version>-macos.tgz`, so an existing Windows tag/release is never touched. |
-| Branch | `macos-<version>`. Keep the repository's `main` checkout untouched; work in a git worktree of that branch. |
-| CI | `.github/workflows/ci.yml` runs on pushes to `main` and `macos-*`. Besides the mocked suite it has a `macos-toolchain` job on `macos-latest` that installs PyMuPDF and runs `tools/ci/check-macos-toolchain.mjs`: env probe → synthetic-paper extraction → renderer → the exact headless-Chrome argv used for the delivered PDF. |
-| Release | `.github/workflows/release.yml` runs on `v*-macos` tags, refuses any tag that is not `v` + `package.json` version + `-macos`, and only publishes after the same real macOS toolchain job passes. It attaches the tarball and its SHA-256 to a `(macOS)` release. |
+| Branch | `macos-<version>` (this line), with `main` as the Windows line. Keep the repository's `main` checkout untouched; work in a git worktree of the macOS branch. See [RELEASES.md](RELEASES.md) for the two-line release matrix. |
+| CI | The two release lines are tested independently: `.github/workflows/ci.yml` for the Windows line (`main`) and `.github/workflows/ci-macos.yml` for this line (`macos-*`). The macOS workflow mirrors the Windows job layout and adds a `macos-toolchain` job on `macos-latest` that installs PyMuPDF and runs `tools/ci/check-macos-toolchain.mjs`: env probe → synthetic-paper extraction → renderer → the exact headless-Chrome argv used for the delivered PDF. |
+| Release | `.github/workflows/release-macos.yml` runs on `v*-macos` tags, refuses any tag that is not `v` + `package.json` version + `-macos`, and only publishes after the same real macOS toolchain job passes. It attaches the tarball and its SHA-256 to a `(macOS)` release. The Windows line keeps its own tag/release (`v<version>`, `-windows.tgz`). |
 | Local gate | `npm run ci` (workflow lint → hygiene → mocked suite → tarball audit → `ci:macos`); `npm run ci:macos` alone runs the real toolchain gate and skips with a notice off macOS. |
 
 Updating this build when a new Windows version ships:

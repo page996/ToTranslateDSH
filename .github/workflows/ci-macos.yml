@@ -1,0 +1,180 @@
+name: CI (macOS)
+
+# CI for the macOS release line only — the Windows line runs `ci.yml` on `main`.
+# The job layout mirrors `ci.yml` (same verify + cross-platform matrices, same
+# tools) and adds one macOS-only job that exercises the real local toolchain:
+# PyMuPDF, the plugin's extractor/renderer and headless Chromium on a
+# `macos-latest` runner. The two lines are versioned together but tested and
+# released independently.
+
+on:
+  push:
+    branches: ['macos-*']
+  pull_request:
+    branches: ['macos-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22', '24']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Workflow YAML lint
+        run: node tools/ci/check-workflows.mjs
+
+      - name: Syntax check every tracked JS module (node --check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r file; do
+            node --check "$file"
+            count=$((count + 1))
+          done < <(git ls-files '*.js' '*.mjs')
+          echo "node --check passed for ${count} files"
+
+      - name: Python byte-compile (python -m py_compile)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile python/*.py tools/*.py
+          echo "python -m py_compile passed"
+
+      - name: Mocked offline tests
+        env:
+          PT_REQUIRE_ALL_TESTS: '1'
+        run: node tools/run-tests.mjs
+
+      - name: Repository hygiene gate
+        run: node tools/ci/check-repo-hygiene.mjs
+
+      - name: npm tarball audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pack --dry-run --json > pack.json
+          node tools/ci/check-pack-contents.mjs pack.json
+          rm -f pack.json
+
+  # PT-16: the plugin resolves local Python/Chrome installs and per-platform
+  # paths, so the mocked suite must also run on the two non-Windows operating
+  # systems the candidates target. This job is *not* an end-to-end check: it
+  # proves the platform branches and the mocked tests only (no real DSH GUI,
+  # PyMuPDF or headless Chrome run here).
+  cross-platform:
+    name: cross-platform (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Workflow YAML lint
+        run: node tools/ci/check-workflows.mjs
+
+      - name: Syntax check every tracked JS module (node --check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r file; do
+            node --check "$file"
+            count=$((count + 1))
+          done < <(git ls-files '*.js' '*.mjs')
+          echo "node --check passed for ${count} files"
+
+      - name: Python byte-compile (python -m py_compile)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile python/*.py tools/*.py
+          echo "python -m py_compile passed"
+
+      - name: Cross-platform candidate assertions (test_platform)
+        shell: bash
+        run: node tools/test_platform.mjs
+
+      - name: Mocked offline tests
+        shell: bash
+        env:
+          PT_REQUIRE_ALL_TESTS: '1'
+        run: node tools/run-tests.mjs
+
+      - name: Repository hygiene gate
+        shell: bash
+        run: node tools/ci/check-repo-hygiene.mjs
+
+  # macOS-only: installs PyMuPDF on a macOS runner and runs the plugin's own
+  # env probe, extractor, renderer and the exact headless-Chrome argv used for
+  # the delivered PDF (tools/ci/check-macos-toolchain.mjs). The mocked jobs above
+  # prove the platform branches; this job proves the toolchain really works.
+  macos-toolchain:
+    name: macos-toolchain (real PyMuPDF + Chrome)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyMuPDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install 'PyMuPDF>=1.24,<2'
+
+      - name: Report the toolchain this runner has
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -c "import sys, pymupdf; print('python', sys.version.split()[0], 'pymupdf', pymupdf.__version__)"
+          ls -d "/Applications/Google Chrome.app" 2>/dev/null || echo "no Chrome bundle"
+
+      - name: Real macOS toolchain gate (probe, extract, render, Chrome PDF)
+        run: node tools/ci/check-macos-toolchain.mjs
