@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>论文工作台</title>
-  <link rel="stylesheet" href="./workbench.css?v=20261129-pt17">
-  <link rel="stylesheet" href="./workbench-notes.css?v=20261129-pt17">
-  <link rel="stylesheet" href="./compare.css?v=20261129-pt17">
-  <link rel="stylesheet" href="./skill-picker.css?v=20261129-pt17">
-  <link rel="stylesheet" href="./graph-view.css?v=20261129-pt17">
-  <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css?v=20261129-pt17">
-  <link rel="stylesheet" href="./doc-reader.css?v=20261129-pt17">
+  <link rel="stylesheet" href="./workbench.css?v=20261129-pt19">
+  <link rel="stylesheet" href="./workbench-notes.css?v=20261129-pt19">
+  <link rel="stylesheet" href="./compare.css?v=20261129-pt19">
+  <link rel="stylesheet" href="./skill-picker.css?v=20261129-pt19">
+  <link rel="stylesheet" href="./graph-view.css?v=20261129-pt19">
+  <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css?v=20261129-pt19">
+  <link rel="stylesheet" href="./doc-reader.css?v=20261129-pt19">
 </head>
 <body>
   <div id="app">
@@ -127,6 +127,22 @@
                   <span class="notes-todo-caret" aria-hidden="true">▾</span>
                 </button>
                 <ul id="wb-notes-todo-list" class="notes-todo-list"></ul>
+              </section>
+              <!-- PT-19 §5.3: per-note persistent file memory. Files uploaded
+                   here are durable and inherited by child notes; dropping files
+                   on the composer still adds this-turn attachments only. -->
+              <section id="wb-notes-memory" class="notes-memory" aria-label="文件记忆" hidden>
+                <div class="notes-memory-head">
+                  <span id="wb-notes-memory-title" class="notes-memory-title">文件记忆</span>
+                  <span id="wb-notes-memory-count" class="notes-memory-count"></span>
+                  <span class="notes-memory-spacer" aria-hidden="true"></span>
+                  <button id="wb-notes-memory-upload" type="button" class="pane-btn" title="上传文件到当前随笔的文件记忆">上传</button>
+                  <input id="wb-notes-memory-input" type="file" multiple hidden>
+                  <button id="wb-notes-memory-refresh" type="button" class="pane-btn" title="刷新文件记忆">⟳</button>
+                </div>
+                <div id="wb-notes-memory-list" class="notes-memory-chips" aria-live="polite"></div>
+                <div id="wb-notes-memory-empty" class="notes-memory-empty">上传到当前随笔节点的文件记忆；子节点创建时自动继承。</div>
+                <div id="wb-notes-memory-status" class="notes-memory-status" role="status" aria-live="polite"></div>
               </section>
               <div id="wb-notes-composer" class="notes-composer">
                 <div class="notes-mode" role="group" aria-label="随笔模式">
@@ -273,19 +289,19 @@
     <span id="wb-capture-text" class="wb-capture-text"></span>
     <button id="wb-capture-cancel" type="button" class="pane-btn">取消</button>
   </div>
-  <script src="/paper-translator/assets/katex/katex.min.js?v=20261129-pt17"></script>
+  <script src="/paper-translator/assets/katex/katex.min.js?v=20261129-pt19"></script>
   <!-- PT-06: shared continuous structured reader (dual independent panes). It must
        load before the PTCompare compatibility adapter in compare.js. -->
-  <script src="./doc-reader.js?v=20261129-pt17"></script>
-  <script src="./compare.js?v=20261129-pt17"></script>
+  <script src="./doc-reader.js?v=20261129-pt19"></script>
+  <script src="./compare.js?v=20261129-pt19"></script>
   <!-- PT-15 §4.6: pure reference/file helpers (window.PTNotesRefs). -->
-  <script src="./notes-refs.js?v=20261129-pt17"></script>
+  <script src="./notes-refs.js?v=20261129-pt19"></script>
   <!-- PT-08 modules: self-contained UMD-ish globals used by workbench.js. -->
-  <script src="./skill-picker.js?v=20261129-pt17"></script>
-  <script src="./graph-view.js?v=20261129-pt17"></script>
+  <script src="./skill-picker.js?v=20261129-pt19"></script>
+  <script src="./graph-view.js?v=20261129-pt19"></script>
   <!-- PT-15 §4.4: graph console module (graph-ops). Absence is degraded by
        workbench.js: the compact PTGraphView stays as the fallback surface. -->
-  <script src="./graph-console.js?v=20261129-pt17"></script>
-  <script src="./workbench.js?v=20261129-pt17"></script>
+  <script src="./graph-console.js?v=20261129-pt19"></script>
+  <script src="./workbench.js?v=20261129-pt19"></script>
 </body>
 </html>

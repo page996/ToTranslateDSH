@@ -2,8 +2,12 @@ name: Publish
 
 on:
   push:
+    # Keep the original v-prefixed tag whitelist and exclude the macOS release
+    # tag. Using only `tags-ignore` here would widen the trigger to every tag
+    # that is not `v*-macos`, including non-version tags.
     tags:
       - 'v*'
+      - '!v*-macos'
   workflow_dispatch:
     inputs:
       publish:

@@ -1231,7 +1231,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         modelsSaved: '模型配置已保存。',
         modelsResetDone: '已恢复默认模型配置。',
         modelsLoading: '正在加载模型目录…',
-        modelsUnavailable: '模型配置 API 未启用：Host 可能尚未重启或版本不匹配（需要插件 1.12.0）。',
+        modelsUnavailable: '模型配置 API 未启用：Host 可能尚未重启或版本不匹配（需要插件 1.13.0）。',
         modelsUnavailableHint: '其余功能不受影响；刷新页面或重启 DSH 后再试。',
         modelsErrorTitle: '操作失败，请修正以下问题：',
         modelsNoCatalog: '模型目录为空：请点“刷新目录”重试。',
@@ -1304,7 +1304,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         modelsSaved: 'Model settings saved.',
         modelsResetDone: 'Default model settings restored.',
         modelsLoading: 'Loading model catalog…',
-        modelsUnavailable: 'The model settings API is not available: the host may not have been reloaded yet or its version is older than plugin 1.12.0.',
+        modelsUnavailable: 'The model settings API is not available: the host may not have been reloaded yet or its version is older than plugin 1.13.0.',
         modelsUnavailableHint: 'Everything else keeps working; refresh the page or restart DSH and try again.',
         modelsErrorTitle: 'The request failed; please fix:',
         modelsNoCatalog: 'The model catalog is empty: press "Refresh catalog" to retry.',
@@ -5804,7 +5804,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         // PT-15: cache-busting asset generation for the workbench window (the
         // static HTML itself is cached by the browser; the query token changes
         // with each plugin generation).
-        query.set('v', '20261129-pt17');
+        query.set('v', '20261129-pt19');
         const url = origin + BASE + 'assets/workbench.html?' + query.toString();
         const key = targetDocId ? 'doc:' + targetDocId : targetJobId ? 'job:' + targetJobId : '';
         const saved = viewerStatesRef.current.get(key) || {};

@@ -349,8 +349,8 @@ if (!healthJson.ok || !healthJson.workspace) throw new Error('health payload mal
 if (healthJson.stageReasoning?.inlineRepair !== 'low') throw new Error('health misses the inline-stage reasoning budget');
 if (healthJson.usageAccounting !== true) throw new Error('health does not advertise usage accounting');
 if (healthJson.batchApi !== true) throw new Error('health does not advertise the batch API');
-if (healthJson.version !== '1.12.0') throw new Error(`health plugin version is ${healthJson.version}, expected 1.12.0`);
-if (healthJson.codegen !== 'v1.22.0-unlimited-budgets-auto-align') throw new Error(`health codegen is ${healthJson.codegen}`);
+if (healthJson.version !== '1.13.0') throw new Error(`health plugin version is ${healthJson.version}, expected 1.13.0`);
+if (healthJson.codegen !== 'v1.23.0-file-memory') throw new Error(`health codegen is ${healthJson.codegen}`);
 // PT-16: Model settings surface is advertised and the settings file is state only.
 if (healthJson.modelsApi?.version !== 1 || healthJson.modelsApi?.configurable !== true || typeof healthJson.modelsApi?.apiKeys !== 'object') {
   throw new Error(`health.modelsApi is malformed: ${JSON.stringify(healthJson.modelsApi)}`);
@@ -488,6 +488,18 @@ console.log('health notesSkills', JSON.stringify(healthJson.notesSkills));
 if (healthJson.notesApi?.version !== 2 || healthJson.notesApi?.docScoped !== true || healthJson.notesApi?.sessions !== true) {
   throw new Error('health does not advertise the B4 notes API');
 }
+// PT-19 §5: persistent file memory is advertised statically (capability only).
+if (healthJson.notesApi?.fileMemory !== true || healthJson.notesApi?.fileMemoryLimit !== 50) {
+  throw new Error(`health does not advertise file memory: ${JSON.stringify(healthJson.notesApi)}`);
+}
+const healthFileMemoryApi = healthJson.fileMemoryApi;
+if (healthFileMemoryApi?.context !== 'file-memory' || healthFileMemoryApi?.limit !== 50
+  || healthFileMemoryApi?.artifactKind !== 'file-memory'
+  || !Array.isArray(healthFileMemoryApi?.tools)
+  || !healthFileMemoryApi.tools.includes('file_memory_list') || !healthFileMemoryApi.tools.includes('file_memory_read')) {
+  throw new Error(`health fileMemoryApi descriptor is wrong: ${JSON.stringify(healthFileMemoryApi)}`);
+}
+console.log('health file memory capability ok');
 if (healthJson.graphApi?.version !== 1 || healthJson.graphApi?.docScoped !== true) {
   throw new Error('health does not advertise the B5 graph API');
 }
@@ -1232,15 +1244,146 @@ const notesDirExists = await fsp.stat(path.join(workspace, uploadedDoc.workspace
 if (!notesDirExists) throw new Error('note root folder was not created inside the document workspace');
 console.log('doc notes metadata/edge/stream/negative ok');
 
+/* ---------- PT-19 §5: persistent note file memory (routes + graph artifacts) */
+// The mocked Host needs no session service for the memory routes: storage is
+// plain files inside the note root folder and the graph sync degrades honestly.
+const memoryRootCreate = await callJson('POST', notesBaseUrl, { title: 'PT19 文件记忆根', seed: { quote: 'file memory' } }, auth);
+if (memoryRootCreate.status !== 200 || !memoryRootCreate.json.note?.id) {
+  throw new Error(`PT19 memory root create failed: ${memoryRootCreate.status} ${memoryRootCreate.body}`);
+}
+const memoryRoot = memoryRootCreate.json.note;
+const memoryBaseUrl = `${notesBaseUrl}/${memoryRoot.id}/file-memory`;
+const memoryEmptyList = await callJson('GET', memoryBaseUrl, undefined, auth);
+if (memoryEmptyList.status !== 200 || memoryEmptyList.json.count !== 0
+  || !Array.isArray(memoryEmptyList.json.memory) || memoryEmptyList.json.limit !== 50) {
+  throw new Error(`PT19 empty file-memory list is wrong: ${memoryEmptyList.status} ${memoryEmptyList.body}`);
+}
+const memoryTextBody = Buffer.from('PT-19 persistent memory line\nsecond line\n');
+const memoryUpload = await call('POST', `${memoryBaseUrl}?name=memory-note.txt`, memoryTextBody, auth);
+if (memoryUpload.statusCode !== 200) throw new Error(`PT19 file-memory upload failed: ${memoryUpload.statusCode} ${memoryUpload.body()}`);
+const memoryUploadJson = JSON.parse(memoryUpload.body());
+const memoryTextEntry = memoryUploadJson.entry;
+if (!String(memoryTextEntry?.id ?? '').startsWith('mem-') || memoryUploadJson.count !== 1
+  || memoryTextEntry.bytes !== memoryTextBody.length || memoryTextEntry.mime !== 'text/plain'
+  || memoryTextEntry.preview !== memoryTextBody.toString('utf8') || !memoryTextEntry.path) {
+  throw new Error(`PT19 text memory entry is malformed: ${memoryUpload.body().slice(0, 300)}`);
+}
+const memoryTextFile = path.join(workspace, uploadedDoc.workspace, 'notes', memoryRoot.id, 'file-memory', `${memoryTextEntry.id}-memory-note.txt`);
+if (!Buffer.from(await fsp.readFile(memoryTextFile)).equals(memoryTextBody)) throw new Error('PT19 memory payload was not stored byte-identically');
+// Same name re-upload overwrites the entry (same id, still one entry).
+const memoryOverwriteBody = Buffer.from('overwritten memory\n');
+const memoryOverwrite = await call('POST', `${memoryBaseUrl}?name=memory-note.txt`, memoryOverwriteBody, auth);
+const memoryOverwriteJson = JSON.parse(memoryOverwrite.body());
+if (memoryOverwrite.statusCode !== 200 || memoryOverwriteJson.overwritten !== true
+  || memoryOverwriteJson.entry.id !== memoryTextEntry.id || memoryOverwriteJson.count !== 1
+  || memoryOverwriteJson.entry.sha256 === memoryTextEntry.sha256) {
+  throw new Error(`PT19 same-name overwrite is wrong: ${memoryOverwrite.body().slice(0, 300)}`);
+}
+// PDF payloads never carry a text preview.
+const memoryPdfBody = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0xff]);
+const memoryPdfUpload = await call('POST', `${memoryBaseUrl}?name=memory-paper.pdf`, memoryPdfBody, auth);
+const memoryPdfEntry = JSON.parse(memoryPdfUpload.body()).entry;
+if (memoryPdfUpload.statusCode !== 200 || memoryPdfEntry.mime !== 'application/pdf' || memoryPdfEntry.preview !== '') {
+  throw new Error(`PT19 binary memory entry is wrong: ${memoryPdfUpload.body().slice(0, 300)}`);
+}
+const memoryExtraBody = Buffer.from('# extra memory\n');
+const memoryExtraUpload = await call('POST', `${memoryBaseUrl}?name=memory-extra.md`, memoryExtraBody, auth);
+const memoryExtraEntry = JSON.parse(memoryExtraUpload.body()).entry;
+if (memoryExtraUpload.statusCode !== 200 || memoryExtraEntry.mime !== 'text/markdown') {
+  throw new Error(`PT19 markdown memory entry is wrong: ${memoryExtraUpload.body().slice(0, 300)}`);
+}
+// Request errors: invalid name 400, empty body 400, unknown memory 400, unknown note 404.
+const memoryBadName = await call('POST', `${memoryBaseUrl}?name=%20%20`, Buffer.from('x'), auth);
+if (memoryBadName.statusCode !== 400) throw new Error(`PT19 invalid memory name must be 400, got ${memoryBadName.statusCode}`);
+const memoryEmptyBody = await call('POST', `${memoryBaseUrl}?name=empty.txt`, Buffer.alloc(0), auth);
+if (memoryEmptyBody.statusCode !== 400) throw new Error(`PT19 empty memory body must be 400, got ${memoryEmptyBody.statusCode}`);
+const memoryUnknownEntry = await callJson('DELETE', `${memoryBaseUrl}?memoryId=mem-unknown-0000`, undefined, auth);
+if (memoryUnknownEntry.status !== 400) throw new Error(`PT19 unknown memoryId must be 400, got ${memoryUnknownEntry.status} ${memoryUnknownEntry.body}`);
+const memoryUnknownNote = await callJson('GET', `${notesBaseUrl}/note-ffffffff-9999/file-memory`, undefined, auth);
+if (memoryUnknownNote.status !== 404) throw new Error(`PT19 unknown note must be 404, got ${memoryUnknownNote.status}`);
+// The note detail carries the visible memory list (host `path` shape).
+const memoryDetail = await callJson('GET', `${notesBaseUrl}/${memoryRoot.id}`, undefined, auth);
+const memoryDetailList = memoryDetail.json?.fileMemory;
+if (memoryDetail.status !== 200 || !Array.isArray(memoryDetailList) || memoryDetailList.length !== 3
+  || !memoryDetailList.every((entry) => entry.id && entry.name && typeof entry.preview === 'string' && entry.path)) {
+  throw new Error(`PT19 note detail fileMemory is wrong: ${memoryDetail.body.slice(0, 400)}`);
+}
+// The graph node workScene carries the same entries as kind:'file-memory'
+// artifacts; the file-memory.json index itself must stay out of the list.
+const memoryGraphNode = await callJson('GET', `${libraryUrl}/documents/${uploadedDoc.id}/graph/nodes/${memoryRoot.id}`, undefined, auth);
+const memoryArtifacts = memoryGraphNode.json?.node?.workScene?.artifacts ?? [];
+const memoryArtifactNames = memoryArtifacts.filter((artifact) => artifact.kind === 'file-memory').map((artifact) => artifact.name).sort();
+if (memoryGraphNode.status !== 200 || JSON.stringify(memoryArtifactNames) !== JSON.stringify(['memory-extra.md', 'memory-note.txt', 'memory-paper.pdf'])) {
+  throw new Error(`PT19 graph workScene file-memory artifacts are wrong: ${memoryGraphNode.body.slice(0, 400)}`);
+}
+if (memoryArtifacts.some((artifact) => artifact.name === 'file-memory.json')) {
+  throw new Error('PT19 the file-memory metadata index must not be a workScene artifact');
+}
+// A child note inherits the parent memory at creation (metadata only, no copy).
+const memoryChildCreate = await callJson('POST', notesBaseUrl, {
+  rootId: memoryRoot.id,
+  parentId: memoryRoot.id,
+  title: 'PT19 记忆子节点',
+  seed: { quote: 'inherited memory child' },
+}, auth);
+if (memoryChildCreate.status !== 200) throw new Error(`PT19 memory child create failed: ${memoryChildCreate.status} ${memoryChildCreate.body}`);
+const memoryChild = memoryChildCreate.json.note;
+const memoryChildList = await callJson('GET', `${notesBaseUrl}/${memoryChild.id}/file-memory`, undefined, auth);
+const memoryChildIds = (memoryChildList.json?.memory ?? []).map((entry) => entry.id).sort();
+const memoryExpectedIds = [memoryTextEntry.id, memoryPdfEntry.id, memoryExtraEntry.id].sort();
+if (memoryChildList.status !== 200 || memoryChildList.json.count !== 3 || JSON.stringify(memoryChildIds) !== JSON.stringify(memoryExpectedIds)) {
+  throw new Error(`PT19 child note did not inherit the parent memory: ${memoryChildList.body.slice(0, 400)}`);
+}
+const memoryChildNode = await callJson('GET', `${libraryUrl}/documents/${uploadedDoc.id}/graph/nodes/${memoryChild.id}`, undefined, auth);
+const memoryChildArtifactNames = (memoryChildNode.json?.node?.workScene?.artifacts ?? [])
+  .filter((artifact) => artifact.kind === 'file-memory').map((artifact) => artifact.name).sort();
+if (JSON.stringify(memoryChildArtifactNames) !== JSON.stringify(['memory-extra.md', 'memory-note.txt', 'memory-paper.pdf'])) {
+  throw new Error(`PT19 child graph workScene does not expose inherited memory: ${memoryChildNode.body.slice(0, 400)}`);
+}
+// Detaching on the child keeps the parent's entry + file; the last reference
+// removes both (reference counting).
+const memoryChildDetach = await callJson('DELETE', `${notesBaseUrl}/${memoryChild.id}/file-memory?memoryId=${encodeURIComponent(memoryExtraEntry.id)}`, undefined, auth);
+if (memoryChildDetach.status !== 200 || memoryChildDetach.json.deleted !== false
+  || memoryChildDetach.json.count !== 2) {
+  throw new Error(`PT19 child detach is wrong: ${memoryChildDetach.status} ${memoryChildDetach.body}`);
+}
+const memoryParentAfterChildDetach = await callJson('GET', memoryBaseUrl, undefined, auth);
+if (memoryParentAfterChildDetach.json.count !== 3) throw new Error('PT19 child detach must not remove the parent entry');
+const memoryParentDetach = await callJson('DELETE', `${memoryBaseUrl}?memoryId=${encodeURIComponent(memoryExtraEntry.id)}`, undefined, auth);
+if (memoryParentDetach.status !== 200 || memoryParentDetach.json.deleted !== true
+  || memoryParentDetach.json.count !== 2) {
+  throw new Error(`PT19 parent detach is wrong: ${memoryParentDetach.status} ${memoryParentDetach.body}`);
+}
+const memoryExtraPath = path.join(workspace, uploadedDoc.workspace, 'notes', memoryRoot.id, 'file-memory', `${memoryExtraEntry.id}-memory-extra.md`);
+if (await fsp.stat(memoryExtraPath).then(() => true).catch(() => false)) {
+  throw new Error('PT19 the last detach must remove the memory payload');
+}
+const memoryChildAfterDetach = await callJson('GET', `${notesBaseUrl}/${memoryChild.id}/file-memory`, undefined, auth);
+if (memoryChildAfterDetach.json?.count !== 2) throw new Error(`PT19 child memory count after detach is wrong: ${memoryChildAfterDetach.body}`);
+console.log('PT19 note file-memory routes/overwrite/errors/detail/inherit/detach/graph artifacts ok');
+
 /* ---------------------- B8: notes mode/skill validation + skill-context event */
 // The mocked Host above intentionally has no session service (negative path
 // covered). Enable a minimal fake session controller to exercise a real NDJSON
 // turn and assert the injected `[skill-context]` block + event.
+// PT-19: the fake agent records the scope-local tool definitions registered for
+// each session so the file-memory tools can be invoked after a real turn.
+const registeredAgentTools = new Map();
 function makeFakeAgent(sessionId) {
   return {
     id: sessionId,
     ctx: {
-      tools: { register() { return () => {}; } },
+      tools: {
+        register(definition) {
+          const key = String(sessionId);
+          const list = registeredAgentTools.get(key) ?? [];
+          if (definition && definition.name && !list.some((tool) => tool.name === definition.name)) {
+            list.push(definition);
+          }
+          registeredAgentTools.set(key, list);
+          return () => {};
+        },
+      },
       on() { return () => {}; },
     },
   };
@@ -2111,6 +2254,62 @@ if (pt13FallbackNodeAfter.json.node?.workScene?.lastAssistant !== 'Mock skill re
   throw new Error(`PT-13 a failed transcript read must not clear lastAssistant: ${pt13FallbackNodeAfter.body}`);
 }
 console.log('PT-13 transcript-failure lastAssistant fallback ok');
+
+/* ---------- PT-19 §5: note-agent file_memory_list / file_memory_read tools --- */
+// The fake session agent records the scope-local tools registered per session.
+// One real turn on the PT-19 memory note captures them and proves the
+// `[file-memory]` block is injected before the user message.
+const memoryToolTurn = await sendMessageTo(memoryRoot.id, { text: 'PT-19 file memory tools' });
+if (memoryToolTurn.status !== 200) {
+  throw new Error(`PT19 memory-note turn must stay a normal 200 stream, got ${memoryToolTurn.status}: ${memoryToolTurn.body}`);
+}
+const memoryContextFrame = pt13Frame(memoryToolTurn.lines, 'file-memory');
+if (!memoryContextFrame || memoryContextFrame.count !== 2 || memoryContextFrame.truncated !== false
+  || typeof memoryContextFrame.bytes !== 'number' || memoryContextFrame.bytes <= 0) {
+  throw new Error(`PT19 [file-memory] context frame is wrong: ${JSON.stringify(memoryContextFrame)}`);
+}
+const memoryPromptText = capturedPrompts[capturedPrompts.length - 1].content[0].text;
+if (!memoryPromptText.includes('[file-memory]')
+  || !memoryPromptText.includes('memory-note.txt') || !memoryPromptText.includes('memory-paper.pdf')
+  || !memoryPromptText.includes('overwritten memory')) {
+  throw new Error(`PT19 prompt does not carry the file-memory block: ${memoryPromptText.slice(0, 600)}`);
+}
+if (!(memoryPromptText.indexOf('[file-memory]') < memoryPromptText.indexOf('\n[user-message]\n'))) {
+  throw new Error('PT19 the file-memory block must be injected before the user message');
+}
+const memoryToolDefs = registeredAgentTools.get(String(memoryRoot.sessionId)) ?? [];
+const memoryListTool = memoryToolDefs.find((definition) => definition.name === 'file_memory_list');
+const memoryReadTool = memoryToolDefs.find((definition) => definition.name === 'file_memory_read');
+if (!memoryListTool || !memoryReadTool) {
+  throw new Error(`PT19 note agent must expose file_memory_list/read: ${memoryToolDefs.map((definition) => definition.name).join(',')}`);
+}
+if (memoryListTool.parameters?.type !== 'object' || memoryReadTool.parameters?.required?.[0] !== 'memoryId') {
+  throw new Error('PT19 file-memory tool schemas are malformed');
+}
+const memoryToolList = await memoryListTool.execute({});
+if (memoryToolList.ok !== true || memoryToolList.count !== 2 || !Array.isArray(memoryToolList.memory)
+  || !memoryToolList.memory.every((entry) => entry.id && entry.name && entry.path)) {
+  throw new Error(`PT19 file_memory_list output is wrong: ${JSON.stringify(memoryToolList).slice(0, 400)}`);
+}
+const memoryToolText = await memoryReadTool.execute({ memoryId: memoryTextEntry.id });
+if (memoryToolText.ok !== true || memoryToolText.binary !== false
+  || !String(memoryToolText.text ?? '').includes('overwritten memory') || !memoryToolText.path) {
+  throw new Error(`PT19 file_memory_read text output is wrong: ${JSON.stringify(memoryToolText).slice(0, 400)}`);
+}
+const memoryToolBinary = await memoryReadTool.execute({ memoryId: memoryPdfEntry.id });
+if (memoryToolBinary.ok !== true || memoryToolBinary.binary !== true || !memoryToolBinary.path
+  || typeof memoryToolBinary.text !== 'undefined') {
+  throw new Error(`PT19 file_memory_read binary output is wrong: ${JSON.stringify(memoryToolBinary).slice(0, 400)}`);
+}
+const memoryToolMissing = await memoryReadTool.execute({ memoryId: 'mem-unknown-0000' });
+if (memoryToolMissing.ok !== false || memoryToolMissing.reason !== 'memory-not-found') {
+  throw new Error(`PT19 unknown file-memory id must degrade to memory-not-found: ${JSON.stringify(memoryToolMissing)}`);
+}
+const memoryToolNoId = await memoryReadTool.execute({});
+if (memoryToolNoId.ok !== false || memoryToolNoId.reason !== 'missing-memory-id') {
+  throw new Error(`PT19 file_memory_read without memoryId must report missing-memory-id: ${JSON.stringify(memoryToolNoId)}`);
+}
+console.log('PT19 file_memory_list/read tools + [file-memory] context block ok');
 
 sessionHost = null;
 console.log('notes mode/skill validation + skill-context injection ok');

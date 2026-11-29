@@ -4,28 +4,36 @@ English | [简体中文](README.zh-CN.md)
 
 Paper PDF translation, material library and bilingual reading workbench for DeepSeek Harness:
 formula-aware extraction, web-verified terminology, LaTeX-typeset PDF/HTML/Markdown,
-document-scoped notes with a host-authoritative graph and evidence tree.
+document-scoped notes with a host-authoritative graph, a persistent per-note file memory and an
+evidence tree.
 
 Configure the translation and note-assistant models, reasoning tier, batching/concurrency, context
 budgets (unlimited by default) and provider API keys in the plugin's Models tab; translation and note
 turns send the paper text you provide to the selected model route.
 
-Paper files, notes and outputs stay in the plugin workspace, and external network access is
-limited to terminology web search and user-requested paper downloads. Windows is verified
-end-to-end; macOS awaits real-DSH user verification; Linux is unverified and currently not a
-maintained target (platform code paths are unit-tested and the mocked suite runs in CI, which proves
-branches only); scanned/image-only PDFs need OCR and are not supported.
+Paper files, notes and outputs stay in the plugin workspace, and the source PDF must be inside that
+workspace: a path outside the resolved workspace is rejected on every platform (the macOS line uses
+the same rule; the former Session-working-directory fallback is gone). Files uploaded as note file
+memory are stored in the workspace too; their text previews and content are injected into note turns
+as context and therefore sent to the model route you configured. External network access is limited
+to terminology web search and user-requested paper downloads. Windows is verified end-to-end; macOS
+awaits real-DSH user verification; Linux is unverified and currently not a maintained target
+(platform code paths are unit-tested and the mocked suite runs in CI, which proves branches only);
+scanned/image-only PDFs need OCR and are not supported.
 
 Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requires DSH >= 0.2.2-rc.5.
 
 ## Install
 
-Current **Windows** release: **1.12.0**. macOS will be published as a separate release after
-validation; there is no Linux build for this version.
+Current **Windows** release: **1.13.0**, built and published automatically from tag `v1.13.0` by
+the [Windows release workflow](.github/workflows/release-windows.yml). macOS is released separately
+from the `macos-<version>` line: `dsh-paper-translator-1.13.0-macos.tgz` is produced after `main` is
+merged into `macos-1.13.0` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
+this version.
 
 Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-1. Download `dsh-paper-translator-1.12.0-windows.tgz` from the
+1. Download `dsh-paper-translator-1.13.0-windows.tgz` from the
    [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
 2. Install it as a local DSH package, for example:
    ```bash
@@ -77,8 +85,16 @@ The package is named `@page996/dsh-paper-translator`; npm registry publishing is
   text line instead of covering the neighbouring lines.
   [Details](docs/DETAIL.md#continuous-bilingual-reader)
 - **Document-scoped notes** — every note node is a real DSH session with on-demand article access,
-  multi-file attachments, clickable reference chips and post-turn title refresh.
+  multi-file attachments, persistent file memory, clickable reference chips and post-turn title
+  refresh.
   [Details](docs/DETAIL.md#document-scoped-notes)
+- **Persistent file memory** — upload text files, notes or binaries to a note node in the workbench;
+  they survive every turn, are injected as a `[file-memory]` context block (budget: the note
+  attachments budget), are readable by the scope-local `file_memory_list`/`file_memory_read` tools,
+  appear as `kind:'file-memory'` artifacts on the graph node, and are inherited by child notes at
+  creation without copying files (reference-counted on delete; 50 entries per note root, 1200-char
+  text preview).
+  [Details](docs/DETAIL.md#persistent-file-memory)
 - **Document graph and evidence tree** — a host-authoritative note graph with tombstones and an
   append-only mutation journal, plus a content-addressed evidence tree shared by all notes.
   [Details](docs/DETAIL.md#document-graph-and-evidence-tree)
@@ -109,7 +125,8 @@ model, reasoning tier, four context budgets and turn timeout), plus provider **A
   the new unlimited defaults.
 - API keys are written to the DSH credential store, never logged and never returned to the browser;
   a provider without a declared credential reference must be configured in the DSH Models settings.
-- The panel requires plugin **1.12.0**; on an older Host it shows a graceful “not enabled” state.
+- The panel is part of this plugin release; on a Host still running an older plugin build it shows a
+  graceful “not enabled” state.
 - This release has no connectivity test button: the configured route is exercised by the first real
   translation or note turn. Full field list and validation rules:
   [DETAIL → Model settings and API keys](docs/DETAIL.md#model-settings-and-api-keys).
@@ -124,7 +141,9 @@ model, reasoning tier, four context budgets and turn timeout), plus provider **A
 
 The plugin runs on local Python 3.8+ (3.10+ recommended) and a Chromium-family browser for PDF
 output (without a browser only HTML and Markdown are produced). The private virtual environment uses
-`Scripts\python.exe` on Windows and `bin/python` on macOS/Linux. See
+`Scripts\python.exe` on Windows and `bin/python` on macOS/Linux. The plugin workspace is the only
+source root on every platform: a source PDF must resolve inside it (`workspaceDir` when set,
+otherwise the Host working directory), and the macOS line carries the same workspace-only rule. See
 [docs/PLATFORMS.md](docs/PLATFORMS.md) for discovery order, common install locations and how to
 report macOS evidence.
 
@@ -132,8 +151,11 @@ report macOS evidence.
 
 | Document | Contents |
 |---|---|
-| [docs/DETAIL.md](docs/DETAIL.md) | Full reference: capabilities, architecture, HTTP API, configuration, data layout, contracts, limitations. |
+| [docs/DETAIL.md](docs/DETAIL.md) | Full reference: capabilities (including persistent file memory), architecture, HTTP API, configuration, data layout, contracts, limitations. |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | Platform support matrix, interpreter/browser discovery, evidence layers, troubleshooting. |
+| [docs/RELEASES.md](docs/RELEASES.md) | Release lines, tag/asset invariants, the automated Windows release and the macOS release routine. |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Development environments, branch model, test matrix and the review/verification path. |
+| [docs/MACOS.md](docs/MACOS.md) | macOS setup manual: worktree, local install, environment self-check, tests and troubleshooting. |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Environment self-check, dependency list, install target, mirrors and overrides. |
 | [docs/README.md](docs/README.md) | Packaged documentation index. |
 | [README.zh-CN.md](README.zh-CN.md) | 简体中文入口页（Simplified Chinese landing page）。 |

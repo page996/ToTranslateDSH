@@ -1,16 +1,20 @@
 # Environment self-check / 环境自检
 
-This document describes how the plugin checks and prepares its runtime environment. The Chinese
-version comes first, followed by the English version. Platform support and its evidence layers are
-described in [`PLATFORMS.md`](PLATFORMS.md).
+This document describes how plugin **1.13.0** checks and prepares its runtime environment. The
+Chinese version comes first, followed by the English version. Platform support and its evidence
+layers are described in [`PLATFORMS.md`](PLATFORMS.md).
 
 ## 环境自检（中文）
 
 插件不再内置任何与本机相关的路径。`pythonPath`、`chromePath`、`workspaceDir` 默认都是空字符串，由
-插件在运行时自动探测；只有需要覆盖探测结果时才填写具体值。
+插件在运行时自动探测；只有需要覆盖探测结果时才填写具体值。解析出的插件工作区同时是**唯一**的源文件根
+目录：源 PDF 必须位于工作区内，工作区外的路径会被拒绝（`workspaceDir` 为空仍表示“探测工作区”，不会额外
+增加可读源目录）。
 
 平台支持现状：Windows 已验证；macOS 等待用户用真实 DSH 验证；Linux 未验证且暂不列为维护目标（环境
-探测代码保留，但本版本不声明 Linux 支持）。详见 [`PLATFORMS.md`](PLATFORMS.md)。
+探测代码保留，但本版本不声明 Linux 支持）。详见 [`PLATFORMS.md`](PLATFORMS.md)。macOS 端的完整配置
+步骤（CLT、解释器、PyMuPDF、Chrome、worktree、本地安装与自检）见 [`MACOS.md`](MACOS.md)，两条版本线
+与发布流程见 [`RELEASES.md`](RELEASES.md)。
 
 ### 检查时机与依赖清单
 
@@ -155,11 +159,15 @@ Python”），或指定一个自定义目录作为安装目标。安装时只�
 
 The plugin no longer ships any machine-specific paths. `pythonPath`, `chromePath` and
 `workspaceDir` default to empty strings and are auto-detected at runtime; set a value only to
-override the detection result.
+override the detection result. The resolved plugin workspace is also the **only** source root: a
+source PDF must be inside it and a path outside it is rejected (`workspaceDir` empty still means
+“detect the workspace”; it adds no extra readable source directory).
 
 Platform status: Windows is verified; macOS awaits real-DSH user verification; Linux is unverified
 and currently not a maintained target (the environment discovery code is retained, but this release
-makes no Linux support claim). See [`PLATFORMS.md`](PLATFORMS.md).
+makes no Linux support claim). See [`PLATFORMS.md`](PLATFORMS.md). The complete macOS setup (CLT,
+interpreter, PyMuPDF, Chrome, worktree, local install and self-check) is in [`MACOS.md`](MACOS.md);
+the two release lines and their process are in [`RELEASES.md`](RELEASES.md).
 
 ### When the check runs and what it covers
 

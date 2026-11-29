@@ -1,11 +1,11 @@
 # Platform support / 平台支持
 
-[Back to English README](../README.md) · [中文入口页](../README.zh-CN.md) · [Detailed reference](DETAIL.md) · [Environment](ENVIRONMENT.md)
+[Back to English README](../README.md) · [中文入口页](../README.zh-CN.md) · [Detailed reference](DETAIL.md) · [Environment](ENVIRONMENT.md) · [Release process](RELEASES.md) · [macOS setup](MACOS.md)
 
 This plugin runs locally: Python (with PyMuPDF) extracts and renders the paper, and a
 Chromium-family browser prints the final PDF. Platform support therefore depends on what the
 machine provides, and it is described here in **evidence layers** instead of a binary
-supported/unsupported label.
+supported/unsupported label. This page describes release **1.13.0**.
 
 ## Support matrix
 
@@ -34,6 +34,16 @@ and can be changed (`pythonEnvDir`) or replaced by an already-installed interpre
 environment the interpreter path is `Scripts\python.exe` on Windows and `bin/python` on
 macOS/Linux; pip is always invoked as `<python> -m pip install …`, so the POSIX layout works
 unchanged.
+
+## Workspace and source files
+
+The plugin workspace is the only source root on every platform. A source PDF passed to a
+translation job (absolute or workspace-relative) must resolve **inside** the plugin workspace —
+`workspaceDir` when configured, otherwise the Host working directory — and must be a `.pdf` within
+`maxUploadBytes`; anything outside is rejected. The macOS line uses the same rule: its earlier
+session-working-directory source fallback was removed, so a Mac accepts exactly what a Windows Host
+accepts. Note that an empty `workspaceDir` still means “detect the workspace” (session working
+directory or process cwd); it does not add a second readable root.
 
 ## How to specify a path
 
@@ -106,8 +116,9 @@ Three layers, from strongest to weakest:
    unverified and not a maintained target** — its detection code is retained, but this release does
    not maintain Linux and makes no Linux support claim.
 
-If you can test on macOS, a report with the following is enough to promote the platform to a
-stronger evidence layer:
+To configure a Mac for the macOS release line (CLT, Python/PyMuPDF, Chrome, git worktree, local
+install, environment self-check and the test commands), follow [MACOS.md](MACOS.md). A report with
+the following is enough to promote the platform to a stronger evidence layer:
 
 1. Output of `node tools/test_platform.mjs` and `PT_REQUIRE_ALL_TESTS=1 node tools/run-tests.mjs`.
 2. DSH version + plugin version, and the `platform` / `arch` fields from `GET /paper-translator/api/health`.
@@ -152,6 +163,11 @@ unverified and not a maintained target in this release.
   但本文不声明 Linux 支持）。
 - 运行需求：Python 3.8+（推荐 3.10+）、PyMuPDF≥1.24（可在「环境」页一键安装缺失项）、Chromium 内核
   浏览器（可选；缺失时只输出 HTML/Markdown，不阻断其他功能）。
+- **工作区与源文件**：所有平台都只允许插件工作区作为源根。传给翻译任务的源 PDF（绝对路径或工作区相对
+  路径）必须解析到工作区内——`workspaceDir` 已配置时以它为准，否则使用宿主工作目录——且必须是
+  `maxUploadBytes` 以内的 `.pdf`，工作区外一律拒绝。macOS 线执行同样的规则：早先的“会话工作目录作为源
+  目录”回退已移除，Mac 接受的范围与 Windows 宿主一致。`workspaceDir` 为空只表示“探测工作区”（会话工作
+  目录或进程 cwd），不会额外增加可读源根。
 - 插件自建虚拟环境默认在 `<workspace>/.dsh-paper-translator/python-env`：Windows 内解释器为
   `Scripts\python.exe`，macOS/Linux 为 `bin/python`；pip 统一以 `<python> -m pip install` 调用。
 - 覆盖方式：配置项 `pythonPath` / `chromePath` / `pythonEnvDir` / `pipMirror`，浏览器环境变量
@@ -167,3 +183,5 @@ unverified and not a maintained target in this release.
   `python3-venv`）；找不到浏览器时安装 Chrome/Chromium/Edge 或配置 `chromePath`；PDF 出现 CJK 方框时
   安装 Noto CJK。自检入口：插件页 →「环境」→ 重新检测，报告中的 `python.path`/`python.version`/
   `python.source`、`items` 里浏览器行的 `product`、`install.venvPython` 可直接贴进问题反馈。
+- macOS 端的完整配置步骤（CLT、解释器、PyMuPDF、Chrome、worktree、本地安装、环境自检与测试命令）见
+  [MACOS.md](MACOS.md)；两条版本线与发布流程见 [RELEASES.md](RELEASES.md)。

@@ -9,6 +9,14 @@
  * sibling keys).  GitHub itself parses the YAML when the workflow runs; CI runs
  * this first so a syntax slip fails fast without network access.
  *
+ * It also enforces the release-line policies that cannot be expressed in YAML:
+ * the tag triggers stay platform-scoped (`v*` excluding `v*-macos`, never a bare
+ * `tags-ignore`), a manual release dispatch checks out the tag it names instead
+ * of a branch HEAD, the dispatch input is passed through `ref:`/env instead of
+ * being interpolated into a shell body, and a new release is created with
+ * `--verify-tag`.  The `release-macos.yml` policy runs only when that file is
+ * present (the macOS line usually lives on its own branch).
+ *
  * Usage:
  *   node tools/ci/check-workflows.mjs
  *
@@ -119,6 +127,71 @@ function lintWorkflow(relPath, text) {
   if (usesLines === 0) fail(relPath, 1, 'workflow declares no action steps');
 }
 
+function lintReleasePolicies(relPath, text) {
+  // PT-19 regression guards for the two release lines: the tag trigger stays
+  // platform-scoped, a manual dispatch checks out the tag it names, and a new
+  // release is only created for an existing tag. Comments are stripped first so
+  // a comment mentioning `--verify-tag` cannot satisfy the check.
+  const code = text
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n');
+  const dispatchCheckoutRef = "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}";
+  const tagCheckouts = code.split(dispatchCheckoutRef).length - 1;
+  const hasTagsMapping = /^ *tags:\s*$/m.test(code);
+  const hasWindowsTag = /^ *- 'v\*'$/m.test(code);
+  const hasMacosExclusion = /^ *- '!v\*-macos'$/m.test(code);
+
+  if (relPath.endsWith('publish.yml')) {
+    if (/^ *tags-ignore:/m.test(text)) {
+      fail(relPath, 1, 'publish.yml must keep the positive "tags: [v*]" whitelist; a bare tags-ignore widens the trigger');
+    }
+    if (!hasTagsMapping || !hasWindowsTag || !hasMacosExclusion) {
+      fail(relPath, 1, "publish.yml must trigger on tags 'v*' and exclude '!v*-macos'");
+    }
+  }
+
+  if (relPath.endsWith('release-windows.yml')) {
+    if (/^ *tags-ignore:/m.test(text)) {
+      fail(relPath, 1, 'release-windows.yml must not use tags-ignore; keep the positive "v*" whitelist plus the macOS exclusion');
+    }
+    if (!hasTagsMapping || !hasWindowsTag || !hasMacosExclusion) {
+      fail(relPath, 1, "release-windows.yml must trigger on tags 'v*' and exclude '!v*-macos'");
+    }
+    if (!/^ *workflow_dispatch:\s*$/m.test(text) || !/^ *tag:\s*$/m.test(text)) {
+      fail(relPath, 1, 'release-windows.yml must keep the workflow_dispatch input named "tag"');
+    }
+    if (tagCheckouts < 2) {
+      fail(relPath, 1, 'release-windows.yml must check out the dispatched tag in every job (verify + release): the checkout ref expression is missing');
+    }
+    if (!code.includes('--clobber')) {
+      fail(relPath, 1, 'release-windows.yml must replace the assets of an existing release with `gh release upload --clobber`');
+    }
+    if (!/^\s*gh release create\b[\s\S]*?--verify-tag/m.test(code)) {
+      fail(relPath, 1, 'release-windows.yml must create the release with `gh release create --verify-tag`');
+    }
+  }
+
+  if (relPath.endsWith('release-macos.yml')) {
+    // The macOS line normally lives on `macos-<version>`, not on `main`, so this
+    // policy only runs when the file is actually present in this checkout.
+    if (tagCheckouts < 2) {
+      fail(relPath, 1, 'release-macos.yml must check out the dispatched tag in both jobs (checkout ref is missing)');
+    }
+    if (!code.includes('--verify-tag')) {
+      fail(relPath, 1, 'release-macos.yml must create the release with `gh release create --verify-tag`');
+    }
+  }
+
+  if (relPath.endsWith('release-windows.yml') || relPath.endsWith('release-macos.yml')) {
+    text.split(/\r?\n/).forEach((line, index) => {
+      if (!line.includes('${{ inputs.tag }}')) return;
+      if (/ref:|INPUT_TAG:|description:/.test(line)) return;
+      fail(relPath, index + 1, 'workflow_dispatch input must be passed through ref/env, never interpolated directly into run:');
+    });
+  }
+}
+
 let workflowFiles = [];
 try {
   workflowFiles = fs.readdirSync(WORKFLOW_DIR).filter((name) => /\.ya?ml$/i.test(name)).sort();
@@ -133,7 +206,10 @@ if (workflowFiles.length === 0) {
 }
 
 for (const name of workflowFiles) {
-  lintWorkflow(`.github/workflows/${name}`, fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8'));
+  const relPath = `.github/workflows/${name}`;
+  const text = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8');
+  lintWorkflow(relPath, text);
+  lintReleasePolicies(relPath, text);
 }
 
 if (failures > 0) {
