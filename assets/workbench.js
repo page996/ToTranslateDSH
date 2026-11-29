@@ -297,6 +297,30 @@
       notesAttachRemove: '移除附件',
       notesAttachDeleted: '附件已移除',
       notesAttachList: '本轮附件',
+      /* PT-19 §5.3: persistent per-note file memory (distinct from the per-turn
+       * attachments above; child notes inherit memory entries automatically). */
+      notesMemoryTitle: '文件记忆',
+      notesMemoryCount: '{n} / {max}',
+      notesMemoryUpload: '上传',
+      notesMemoryUploadTitle: '上传文件到当前随笔的文件记忆（可多选；拖拽文件到输入框仍是本轮附件）',
+      notesMemoryRefreshTitle: '刷新文件记忆',
+      notesMemoryEmpty: '上传到当前随笔节点的文件记忆；子节点创建时自动继承。',
+      notesMemoryNeedNote: '选择一个随笔节点后管理文件记忆。',
+      notesMemoryUnavailable: '文件记忆接口尚未就绪（Host 未启用），不影响本轮发送。',
+      notesMemoryLoading: '正在加载文件记忆…',
+      notesMemoryLoadFailed: '加载文件记忆失败：{msg}',
+      notesMemoryUploading: '正在上传 {n} 个文件到记忆…',
+      notesMemoryUploaded: '已加入文件记忆',
+      notesMemoryUploadFailed: '文件「{name}」上传到记忆失败：{msg}',
+      notesMemoryEmptyFile: '文件「{name}」为空，未加入记忆。',
+      notesMemoryLimit: '文件记忆最多 {max} 个文件。',
+      notesMemoryDeleting: '正在移除文件记忆…',
+      notesMemoryDeleted: '已从文件记忆移除',
+      notesMemoryDelete: '从文件记忆移除',
+      notesMemoryDeleteFailed: '移除「{name}」失败：{msg}',
+      notesMemoryGraphRefreshFailed: '文件记忆已更新，但图谱刷新失败：{msg}',
+      notesMemoryPreviewTruncated: '预览为文件开头的文本片段（完整内容可由随笔助手用文件工具读取）。',
+      notesMemoryBinaryHint: '二进制文件不支持窗口内预览；可在随笔对话中让助手用文件工具按路径读取，或复制路径。',
       noteRefEvidence: '证据',
       noteRefBlock: '原文块',
       noteRefFile: '文件',
@@ -674,6 +698,29 @@
       notesAttachRemove: 'Remove attachment',
       notesAttachDeleted: 'Attachment removed',
       notesAttachList: 'Attachments this turn',
+      /* PT-19 §5.3: persistent per-note file memory. */
+      notesMemoryTitle: 'File memory',
+      notesMemoryCount: '{n} / {max}',
+      notesMemoryUpload: 'Upload',
+      notesMemoryUploadTitle: 'Upload files into this note’s file memory (multi-select; dropping files on the composer still adds this-turn attachments)',
+      notesMemoryRefreshTitle: 'Refresh file memory',
+      notesMemoryEmpty: 'Files uploaded here persist as file memory of the current note; child notes inherit them automatically.',
+      notesMemoryNeedNote: 'Select a note to manage its file memory.',
+      notesMemoryUnavailable: 'The file-memory API is unavailable on this host; sending still works.',
+      notesMemoryLoading: 'Loading file memory…',
+      notesMemoryLoadFailed: 'Failed to load file memory: {msg}',
+      notesMemoryUploading: 'Uploading {n} file(s) to memory…',
+      notesMemoryUploaded: 'Added to file memory',
+      notesMemoryUploadFailed: 'File "{name}" failed to upload to memory: {msg}',
+      notesMemoryEmptyFile: 'File "{name}" is empty and was not added to memory.',
+      notesMemoryLimit: 'File memory holds at most {max} files.',
+      notesMemoryDeleting: 'Removing from file memory…',
+      notesMemoryDeleted: 'Removed from file memory',
+      notesMemoryDelete: 'Remove from file memory',
+      notesMemoryDeleteFailed: 'Failed to remove "{name}": {msg}',
+      notesMemoryGraphRefreshFailed: 'File memory updated, but refreshing the graph failed: {msg}',
+      notesMemoryPreviewTruncated: 'Preview shows the beginning of the text file (the note assistant can read the full file with file tools).',
+      notesMemoryBinaryHint: 'Binary files cannot be previewed here; ask the note assistant to read it with file tools, or copy the path.',
       noteRefEvidence: 'Evidence',
       noteRefBlock: 'Source block',
       noteRefFile: 'File',
@@ -928,6 +975,16 @@
     notesAttachRow: document.getElementById('wb-notes-attach-row'),
     notesAttachChips: document.getElementById('wb-notes-attach-chips'),
     notesAttachStatus: document.getElementById('wb-notes-attach-status'),
+    /* PT-19 §5.3: per-note persistent file memory (composer-adjacent block). */
+    notesMemory: document.getElementById('wb-notes-memory'),
+    notesMemoryTitle: document.getElementById('wb-notes-memory-title'),
+    notesMemoryCount: document.getElementById('wb-notes-memory-count'),
+    notesMemoryUpload: document.getElementById('wb-notes-memory-upload'),
+    notesMemoryInput: document.getElementById('wb-notes-memory-input'),
+    notesMemoryRefresh: document.getElementById('wb-notes-memory-refresh'),
+    notesMemoryList: document.getElementById('wb-notes-memory-list'),
+    notesMemoryEmpty: document.getElementById('wb-notes-memory-empty'),
+    notesMemoryStatus: document.getElementById('wb-notes-memory-status'),
     /* PT-15 §4.6 / §4.4: preview overlay + quote-capture banner. */
     notePreview: document.getElementById('wb-note-preview'),
     captureBanner: document.getElementById('wb-capture-banner'),
@@ -1035,6 +1092,17 @@
        * truth, entries with a `file` are pending local uploads. */
       attachments: [],
       attachBusy: false,
+      /* PT-19 §5.3: durable file memory of the active note. The Host is the
+       * source of truth (note detail `fileMemory` or GET /notes/:id/file-memory);
+       * entries with status uploading/error are local UI state only. */
+      fileMemory: [],
+      fileMemoryLoaded: false,
+      fileMemoryBusy: false,
+      fileMemoryApiMissing: false,
+      fileMemoryNoteId: '',
+      fileMemoryRequestToken: 0,
+      fileMemoryStatusText: '',
+      fileMemoryStatusKind: '',
       activeId: '',
       activeRootId: '',
       detail: null,
@@ -1207,6 +1275,8 @@
     // previous document as well.
     state.notes.attachments = [];
     renderNoteAttachments();
+    // PT-19 §5.3: file memory belongs to the previous document/note as well.
+    resetNotesFileMemory();
     if (state.notes.capture) finishCaptureSelection(null);
     closeNotePreview();
     if (state.notes.skillPicker) { state.notes.skillPicker.setSelected(null); }
@@ -4028,6 +4098,19 @@
         state.notes.attachments = normalizeAttachmentList(data.attachments);
         renderNoteAttachments();
       }
+      // PT-19 §5.3: memory uploads/deletes from another surface (graph window,
+      // second workbench) land in the note detail; never disturb an upload that
+      // is in flight in this window. Older hosts may nest the list on the note.
+      const memoryList = Array.isArray(data.fileMemory)
+        ? data.fileMemory
+        : (note && Array.isArray(note.fileMemory) ? note.fileMemory : null);
+      if (memoryList && !state.notes.fileMemoryBusy) {
+        state.notes.fileMemory = normalizeFileMemoryList(memoryList);
+        state.notes.fileMemoryLoaded = true;
+        state.notes.fileMemoryApiMissing = false;
+        state.notes.fileMemoryNoteId = noteId;
+        renderNotesFileMemory();
+      }
     } catch (_) { /* best effort: the graph event must not disturb the chat */ }
   }
 
@@ -4979,6 +5062,16 @@
     dialog.appendChild(head);
     dialog.appendChild(body);
     host.appendChild(dialog);
+    // PT-19 §5.3: file memory has no content URL of its own; render the Host
+    // text preview directly instead of re-fetching a file route.
+    if (opts.text !== undefined && opts.text !== null) {
+      const pre = document.createElement('pre');
+      pre.className = 'note-preview-text';
+      pre.textContent = String(opts.text);
+      body.appendChild(pre);
+      if (opts.message) body.appendChild(noteEl('div', 'note-preview-message', opts.message));
+      return;
+    }
     const kind = String(opts.kind || 'download');
     if (kind === 'image') {
       const img = document.createElement('img');
@@ -5009,8 +5102,9 @@
       loadTextPreview(opts.url, body);
       return;
     }
-    // Binary/unknown: honest download fallback (Host `download=1` route).
-    body.appendChild(noteEl('div', 'note-preview-message', t('notePreviewBinary')));
+    // Binary/unknown: honest download fallback (Host `download=1` route). File
+    // memory entries carry their own explanation (binary + file-tool hint).
+    body.appendChild(noteEl('div', 'note-preview-message', opts.message || t('notePreviewBinary')));
     if (opts.url) {
       const link = document.createElement('a');
       link.className = 'note-preview-download';
@@ -6080,6 +6174,10 @@
         Array.isArray(data.attachments) ? data.attachments : (Array.isArray(note.attachments) ? note.attachments : []),
       );
       renderNoteAttachments();
+      // PT-19 §5.3: restore this note's file memory. The note detail carries the
+      // public list; an older host without it falls back to the dedicated GET
+      // (404/405 degrades to the "unavailable" hint and never blocks sending).
+      applyNotesFileMemoryFromNote(data, note);
       if (els.notesInput) {
         els.notesInput.disabled = false;
         resizeNotesInput();
@@ -6408,6 +6506,428 @@
       addNoteAttachmentFiles(event.dataTransfer.files);
     });
   }
+
+  /* ==========================================================================
+   * PT-19 §5.3: per-note file memory (persistent uploads).
+   *
+   * Host contract (CONTRACT §5.2):
+   *   GET    .../notes/<noteId>/file-memory
+   *            -> {ok:true, memory:[{id,name,bytes,mime,createdAt,preview,path?}], count}
+   *   POST   .../notes/<noteId>/file-memory?name=<urlencoded>   (raw body)
+   *            -> {ok:true, entry:{...}} (a full `memory` list is also accepted)
+   *   DELETE .../notes/<noteId>/file-memory?memoryId=<id>
+   *
+   * This is durable memory of the note node (child notes inherit it on the
+   * Host); the composer attachments above stay per-turn and independent. The
+   * note detail response may already carry `fileMemory`, which is preferred so
+   * opening a note stays a single request. A Host without the routes (404/405)
+   * degrades to an "unavailable" hint: uploads/deletes are skipped and a normal
+   * send is never blocked or delayed by file memory.
+   * ========================================================================== */
+
+  var FILE_MEMORY_LIMIT = 100;
+
+  function noteFileMemoryBase(noteId) {
+    return notesBase() + '/' + encodeURIComponent(noteId || state.notes.activeId) + '/file-memory';
+  }
+
+  function fileMemoryApiMissing(error) {
+    return Boolean(error && (error.status === 404 || error.status === 405));
+  }
+
+  function normalizeFileMemoryEntry(entry) {
+    if (!entry || !entry.id) return null;
+    return {
+      id: String(entry.id),
+      name: String(entry.name || entry.id),
+      bytes: Number(entry.bytes) || 0,
+      mime: String(entry.mime || entry.type || ''),
+      createdAt: String(entry.createdAt || ''),
+      preview: String(entry.preview || ''),
+      // The Host may expose the on-disk location as `path` (CONTRACT §5.2) or
+      // as `absolutePath` (lib/file-memory list()); accept every alias.
+      path: String(entry.path || entry.absolutePath || entry.filePath || entry.storedPath || ''),
+    };
+  }
+
+  /* Public list from the Host; entries without an id are dropped and duplicate
+   * ids (note lists can be merged by the Host) keep the first occurrence. */
+  function normalizeFileMemoryList(list) {
+    const seen = Object.create(null);
+    const normalized = [];
+    (Array.isArray(list) ? list : []).forEach(function (entry) {
+      const item = normalizeFileMemoryEntry(entry);
+      if (!item || seen[item.id]) return;
+      seen[item.id] = true;
+      normalized.push(item);
+    });
+    return normalized;
+  }
+
+  function setFileMemoryStatus(text, kind) {
+    state.notes.fileMemoryStatusText = String(text == null ? '' : text);
+    state.notes.fileMemoryStatusKind = String(kind || '');
+    if (!els.notesMemoryStatus) return;
+    setText(els.notesMemoryStatus, state.notes.fileMemoryStatusText);
+    if (state.notes.fileMemoryStatusKind) els.notesMemoryStatus.dataset.kind = state.notes.fileMemoryStatusKind;
+    else els.notesMemoryStatus.removeAttribute('data-kind');
+  }
+
+  function resetNotesFileMemory() {
+    state.notes.fileMemory = [];
+    state.notes.fileMemoryLoaded = false;
+    state.notes.fileMemoryBusy = false;
+    state.notes.fileMemoryApiMissing = false;
+    state.notes.fileMemoryNoteId = '';
+    state.notes.fileMemoryRequestToken = (state.notes.fileMemoryRequestToken || 0) + 1;
+    state.notes.fileMemoryStatusText = '';
+    state.notes.fileMemoryStatusKind = '';
+    renderNotesFileMemory();
+  }
+
+  function renderFileMemoryChip(entry) {
+    const chip = noteEl('span', 'notes-memory-chip');
+    chip.dataset.memoryId = entry.id;
+    chip.dataset.name = entry.name;
+    chip.dataset.status = entry.status || 'ready';
+    if (entry.error) chip.title = entry.error;
+    const icon = noteEl('span', 'notes-memory-icon', entry.status === 'uploading' ? '⏳' : (entry.status === 'error' ? '⚠' : '📌'));
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'notes-memory-name';
+    name.textContent = entry.name;
+    name.title = entry.preview ? noteClip(entry.preview, 160) : entry.name;
+    name.addEventListener('click', function () { openFileMemoryEntry(entry); });
+    const size = noteEl('span', 'notes-memory-size', formatSize(entry.bytes));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'notes-memory-remove';
+    remove.textContent = '×';
+    remove.title = t('notesMemoryDelete');
+    remove.setAttribute('aria-label', t('notesMemoryDelete') + ': ' + entry.name);
+    remove.addEventListener('click', function () { void deleteFileMemoryEntry(entry); });
+    chip.appendChild(icon);
+    chip.appendChild(name);
+    chip.appendChild(size);
+    chip.appendChild(remove);
+    return chip;
+  }
+
+  function renderNotesFileMemory() {
+    const list = Array.isArray(state.notes.fileMemory) ? state.notes.fileMemory : [];
+    const active = Boolean(state.notes.activeId);
+    const atLimit = list.length >= FILE_MEMORY_LIMIT;
+    if (els.notesMemory) els.notesMemory.hidden = !active;
+    if (els.notesMemoryCount) {
+      setText(els.notesMemoryCount, active ? tVar('notesMemoryCount', { n: list.length, max: FILE_MEMORY_LIMIT }) : '');
+    }
+    if (els.notesMemoryUpload) {
+      els.notesMemoryUpload.disabled = !active || state.notes.fileMemoryBusy
+        || state.notes.fileMemoryApiMissing || atLimit;
+    }
+    if (els.notesMemoryInput) {
+      els.notesMemoryInput.disabled = !active || state.notes.fileMemoryBusy || state.notes.fileMemoryApiMissing;
+    }
+    if (els.notesMemoryRefresh) els.notesMemoryRefresh.disabled = !active || state.notes.fileMemoryBusy;
+    if (els.notesMemoryList) {
+      els.notesMemoryList.textContent = '';
+      list.forEach(function (entry) { els.notesMemoryList.appendChild(renderFileMemoryChip(entry)); });
+    }
+    if (els.notesMemoryEmpty) {
+      const empty = active && !list.length && !state.notes.fileMemoryBusy && !state.notes.fileMemoryApiMissing;
+      els.notesMemoryEmpty.hidden = !empty;
+      setText(els.notesMemoryEmpty, active ? t('notesMemoryEmpty') : t('notesMemoryNeedNote'));
+    }
+    if (els.notesMemoryStatus) {
+      setText(els.notesMemoryStatus, state.notes.fileMemoryStatusText || '');
+      if (state.notes.fileMemoryStatusKind) els.notesMemoryStatus.dataset.kind = state.notes.fileMemoryStatusKind;
+      else els.notesMemoryStatus.removeAttribute('data-kind');
+    }
+  }
+
+  function upsertFileMemoryEntry(entry) {
+    const normalized = normalizeFileMemoryEntry(entry);
+    if (!normalized) return null;
+    const index = state.notes.fileMemory.findIndex(function (item) { return item.id === normalized.id; });
+    if (index >= 0) state.notes.fileMemory[index] = Object.assign({}, state.notes.fileMemory[index], normalized);
+    else state.notes.fileMemory.push(normalized);
+    return normalized;
+  }
+
+  /* Uploads/deletes change the node workScene on the Host (memory entries are
+   * graph artifacts); re-read the graph through the existing refresh function.
+   * A graph failure must never fail the memory operation itself. */
+  function refreshFileMemoryGraph() {
+    try {
+      refreshNotesGraph();
+      return true;
+    } catch (error) {
+      setFileMemoryStatus(tVar('notesMemoryGraphRefreshFailed', {
+        msg: String((error && error.message) || error),
+      }), 'warn');
+      return false;
+    }
+  }
+
+  /* Note detail is the preferred source; fall back to the dedicated GET for an
+   * older Host that does not put `fileMemory` on the detail response. */
+  function applyNotesFileMemoryFromNote(data, note) {
+    const noteId = String((note && note.id) || state.notes.activeId || '');
+    if (!noteId) {
+      resetNotesFileMemory();
+      return;
+    }
+    state.notes.fileMemoryNoteId = noteId;
+    state.notes.fileMemoryRequestToken = (state.notes.fileMemoryRequestToken || 0) + 1;
+    const list = data && Array.isArray(data.fileMemory)
+      ? data.fileMemory
+      : (note && Array.isArray(note.fileMemory) ? note.fileMemory : null);
+    if (list) {
+      state.notes.fileMemory = normalizeFileMemoryList(list);
+      state.notes.fileMemoryLoaded = true;
+      state.notes.fileMemoryApiMissing = false;
+      state.notes.fileMemoryStatusText = '';
+      state.notes.fileMemoryStatusKind = '';
+      renderNotesFileMemory();
+      return;
+    }
+    state.notes.fileMemory = [];
+    state.notes.fileMemoryLoaded = false;
+    state.notes.fileMemoryApiMissing = false;
+    renderNotesFileMemory();
+    void loadNotesFileMemory(noteId);
+  }
+
+  async function loadNotesFileMemory(noteId) {
+    const target = String(noteId || state.notes.activeId || '');
+    if (!target) {
+      resetNotesFileMemory();
+      return { ok: false, empty: true };
+    }
+    if (state.notes.activeId && state.notes.activeId !== target) return { ok: false, stale: true };
+    const token = (state.notes.fileMemoryRequestToken || 0) + 1;
+    state.notes.fileMemoryRequestToken = token;
+    state.notes.fileMemoryNoteId = target;
+    setFileMemoryStatus(t('notesMemoryLoading'), '');
+    renderNotesFileMemory();
+    try {
+      const data = await apiFetch(noteFileMemoryBase(target));
+      if (token !== state.notes.fileMemoryRequestToken || state.notes.activeId !== target) {
+        return { ok: false, stale: true };
+      }
+      state.notes.fileMemory = normalizeFileMemoryList(data && data.memory);
+      state.notes.fileMemoryLoaded = true;
+      state.notes.fileMemoryApiMissing = false;
+      setFileMemoryStatus('', '');
+      renderNotesFileMemory();
+      return { ok: true, count: state.notes.fileMemory.length };
+    } catch (error) {
+      if (token !== state.notes.fileMemoryRequestToken || state.notes.activeId !== target) {
+        return { ok: false, stale: true };
+      }
+      if (fileMemoryApiMissing(error)) {
+        state.notes.fileMemoryApiMissing = true;
+        setFileMemoryStatus(t('notesMemoryUnavailable'), 'warn');
+      } else {
+        setFileMemoryStatus(tVar('notesMemoryLoadFailed', {
+          msg: String((error && error.message) || error),
+        }), 'error');
+      }
+      renderNotesFileMemory();
+      return { ok: false, unsupported: fileMemoryApiMissing(error), error: error };
+    }
+  }
+
+  /**
+   * Upload files into the active note's memory (POST ?name=, raw body). Every
+   * failure is contained here: the per-turn composer/send path never awaits it.
+   * Returns {ok, uploaded, failed, unsupported}.
+   */
+  async function uploadFileMemoryFiles(fileList) {
+    const files = Array.prototype.slice.call(fileList || []).filter(function (file) {
+      return file && file.name;
+    });
+    const noteId = state.notes.activeId;
+    if (!files.length || !noteId) return { ok: false, uploaded: 0, failed: 0 };
+    if (state.notes.fileMemoryBusy) return { ok: false, uploaded: 0, failed: 0, busy: true };
+    if (state.notes.fileMemoryApiMissing) {
+      setFileMemoryStatus(t('notesMemoryUnavailable'), 'warn');
+      renderNotesFileMemory();
+      return { ok: false, uploaded: 0, failed: 0, unsupported: true };
+    }
+    const room = Math.max(0, FILE_MEMORY_LIMIT - state.notes.fileMemory.length);
+    if (!room) {
+      setFileMemoryStatus(tVar('notesMemoryLimit', { max: FILE_MEMORY_LIMIT }), 'warn');
+      renderNotesFileMemory();
+      return { ok: false, uploaded: 0, failed: 0, limit: true };
+    }
+    const accepted = files.slice(0, room);
+    if (files.length > accepted.length) {
+      setFileMemoryStatus(tVar('notesMemoryLimit', { max: FILE_MEMORY_LIMIT }), 'warn');
+    }
+    state.notes.fileMemoryBusy = true;
+    setFileMemoryStatus(tVar('notesMemoryUploading', { n: accepted.length }), '');
+    renderNotesFileMemory();
+    let uploaded = 0;
+    let failed = 0;
+    let needsReload = false;
+    try {
+      for (let index = 0; index < accepted.length; index += 1) {
+        const file = accepted[index];
+        if (state.notes.activeId !== noteId) break;
+        const name = sanitizeAttachmentName(file.name) || ('file-' + Date.now() + '-' + index);
+        // An empty file is rejected by the Host (400); report it without a round
+        // trip so the rest of the batch still uploads.
+        if (!Number(file.size)) {
+          failed += 1;
+          setFileMemoryStatus(tVar('notesMemoryEmptyFile', { name: name }), 'error');
+          renderNotesFileMemory();
+          continue;
+        }
+        try {
+          const data = await apiFetch(noteFileMemoryBase(noteId) + '?name=' + encodeURIComponent(name), {
+            method: 'POST',
+            headers: { 'Content-Type': String(file.type || 'application/octet-stream') },
+            body: file,
+          });
+          if (state.notes.activeId !== noteId) break;
+          // The Host returns the authoritative visible list (it may include
+          // entries inherited from a parent note) alongside the new entry; prefer
+          // the list and fall back to the single entry for older hosts.
+          if (data && Array.isArray(data.memory)) state.notes.fileMemory = normalizeFileMemoryList(data.memory);
+          else if (normalizeFileMemoryEntry(data && data.entry)) upsertFileMemoryEntry(data.entry);
+          else needsReload = true;
+          uploaded += 1;
+          renderNotesFileMemory();
+        } catch (error) {
+          if (state.notes.activeId !== noteId) break;
+          failed += 1;
+          if (fileMemoryApiMissing(error)) {
+            state.notes.fileMemoryApiMissing = true;
+            setFileMemoryStatus(t('notesMemoryUnavailable'), 'warn');
+            renderNotesFileMemory();
+            return { ok: false, uploaded: uploaded, failed: failed, unsupported: true };
+          }
+          // 409 = the root's 50-entry cap (CONTRACT §5.2); retrying cannot help.
+          if (error && error.status === 409) {
+            setFileMemoryStatus(tVar('notesMemoryLimit', { max: FILE_MEMORY_LIMIT }), 'warn');
+            renderNotesFileMemory();
+            return { ok: false, uploaded: uploaded, failed: failed, limit: true };
+          }
+          setFileMemoryStatus(tVar('notesMemoryUploadFailed', {
+            name: name,
+            msg: String((error && error.message) || error || t('notesFailed')),
+          }), 'error');
+          renderNotesFileMemory();
+        }
+      }
+      if (uploaded && needsReload && state.notes.activeId === noteId) await loadNotesFileMemory(noteId);
+      if (uploaded && !failed) setFileMemoryStatus(t('notesMemoryUploaded'), 'ok');
+      if (uploaded) refreshFileMemoryGraph();
+      return { ok: failed === 0 && uploaded > 0, uploaded: uploaded, failed: failed };
+    } finally {
+      state.notes.fileMemoryBusy = false;
+      if (state.notes.activeId === noteId) renderNotesFileMemory();
+    }
+  }
+
+  async function deleteFileMemoryEntry(entry) {
+    const noteId = state.notes.activeId;
+    if (!entry || !entry.id || !noteId) return { ok: false };
+    if (state.notes.fileMemoryBusy) return { ok: false, busy: true };
+    if (state.notes.fileMemoryApiMissing) {
+      setFileMemoryStatus(t('notesMemoryUnavailable'), 'warn');
+      renderNotesFileMemory();
+      return { ok: false, unsupported: true };
+    }
+    state.notes.fileMemoryBusy = true;
+    setFileMemoryStatus(t('notesMemoryDeleting'), '');
+    renderNotesFileMemory();
+    try {
+      const data = await apiFetch(noteFileMemoryBase(noteId) + '?memoryId=' + encodeURIComponent(entry.id), {
+        method: 'DELETE',
+      });
+      if (state.notes.activeId !== noteId) return { ok: false, stale: true };
+      // The response carries the authoritative visible list (an inherited entry
+      // may still be visible through the parent); fall back to a local filter.
+      if (data && Array.isArray(data.memory)) state.notes.fileMemory = normalizeFileMemoryList(data.memory);
+      else state.notes.fileMemory = state.notes.fileMemory.filter(function (item) { return item.id !== entry.id; });
+      setFileMemoryStatus(t('notesMemoryDeleted'), 'ok');
+      refreshFileMemoryGraph();
+      showToast(t('notesMemoryDeleted'));
+      return { ok: true };
+    } catch (error) {
+      if (state.notes.activeId !== noteId) return { ok: false, stale: true };
+      if (fileMemoryApiMissing(error)) {
+        state.notes.fileMemoryApiMissing = true;
+        setFileMemoryStatus(t('notesMemoryUnavailable'), 'warn');
+      } else {
+        setFileMemoryStatus(tVar('notesMemoryDeleteFailed', {
+          name: entry.name,
+          msg: String((error && error.message) || error),
+        }), 'error');
+      }
+      return { ok: false, unsupported: fileMemoryApiMissing(error), error: error };
+    } finally {
+      state.notes.fileMemoryBusy = false;
+      if (state.notes.activeId === noteId) renderNotesFileMemory();
+    }
+  }
+
+  /* Chip click: the Host preview text when available, otherwise the honest
+   * binary hint (the note agent can read the real file with file tools). */
+  function openFileMemoryEntry(entry) {
+    if (!entry || !entry.id) return;
+    const name = String(entry.name || entry.id);
+    const path = String(entry.path || '');
+    if (entry.preview) {
+      openDocFilePreview({
+        name: name,
+        path: path || name,
+        kind: 'text',
+        text: entry.preview,
+        message: t('notesMemoryPreviewTruncated'),
+      });
+      return;
+    }
+    openDocFilePreview({
+      name: name,
+      path: path || name,
+      kind: 'download',
+      message: t('notesMemoryBinaryHint'),
+    });
+  }
+
+  function wireNoteMemoryUi() {
+    if (els.notesMemory) els.notesMemory.setAttribute('aria-label', t('notesMemoryTitle'));
+    if (els.notesMemoryTitle) setText(els.notesMemoryTitle, t('notesMemoryTitle'));
+    if (els.notesMemoryUpload) {
+      setText(els.notesMemoryUpload, t('notesMemoryUpload'));
+      els.notesMemoryUpload.title = t('notesMemoryUploadTitle');
+      els.notesMemoryUpload.addEventListener('click', function () {
+        if (els.notesMemoryInput) els.notesMemoryInput.click();
+      });
+    }
+    if (els.notesMemoryInput) {
+      els.notesMemoryInput.addEventListener('change', function () {
+        // Snapshot before clearing: Chromium empties the FileList on reset.
+        const snapshot = Array.prototype.slice.call(els.notesMemoryInput.files || []);
+        try { els.notesMemoryInput.value = ''; } catch (_) { /* ignore */ }
+        void uploadFileMemoryFiles(snapshot);
+      });
+    }
+    if (els.notesMemoryRefresh) {
+      els.notesMemoryRefresh.title = t('notesMemoryRefreshTitle');
+      els.notesMemoryRefresh.addEventListener('click', function () {
+        if (!state.notes.activeId) return;
+        void loadNotesFileMemory(state.notes.activeId);
+      });
+    }
+    renderNotesFileMemory();
+  }
+
+  /* ---- end PT-19 §5.3 file-memory helpers ---------------------------------- */
 
   async function sendNoteMessage(textOverride) {
     const preferredMode = state.notes.mode;
@@ -7757,6 +8277,8 @@
     state.notes.graphWidth = readNotesGraphWidth();
     wireNotesGraphPanel();
     wireNoteAttachmentUi();
+    // PT-19 §5.3: composer-adjacent persistent file memory (per-note).
+    wireNoteMemoryUi();
     applyNotesGraphLayout(false);
     syncNoteModeUi();
     resetNotesInput();

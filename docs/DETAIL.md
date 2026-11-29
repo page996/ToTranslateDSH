@@ -18,19 +18,20 @@ the data layout, the contracts and the known limitations in one place.
 6. [Material library and document workspace](#material-library-and-document-workspace)
 7. [Continuous bilingual reader](#continuous-bilingual-reader)
 8. [Document-scoped notes](#document-scoped-notes)
-9. [Document graph and evidence tree](#document-graph-and-evidence-tree)
-10. [Runtime skill dock](#runtime-skill-dock)
-11. [Model settings and API keys](#model-settings-and-api-keys)
-12. [Architecture](#architecture)
-13. [HTTP API surface](#http-api-surface)
-14. [Configuration](#configuration)
-15. [Data directory layout](#data-directory-layout)
-16. [Job outputs and observability](#job-outputs-and-observability)
-17. [Contracts and boundaries](#contracts-and-boundaries)
-18. [Reference and context markers](#reference-and-context-markers)
-19. [Platforms](#platforms)
-20. [Known limitations](#known-limitations)
-21. [Development, tests and CI](#development-tests-and-ci)
+9. [Persistent file memory](#persistent-file-memory)
+10. [Document graph and evidence tree](#document-graph-and-evidence-tree)
+11. [Runtime skill dock](#runtime-skill-dock)
+12. [Model settings and API keys](#model-settings-and-api-keys)
+13. [Architecture](#architecture)
+14. [HTTP API surface](#http-api-surface)
+15. [Configuration](#configuration)
+16. [Data directory layout](#data-directory-layout)
+17. [Job outputs and observability](#job-outputs-and-observability)
+18. [Contracts and boundaries](#contracts-and-boundaries)
+19. [Reference and context markers](#reference-and-context-markers)
+20. [Platforms](#platforms)
+21. [Known limitations](#known-limitations)
+22. [Development, tests and CI](#development-tests-and-ci)
 
 ## Formula-aware extraction
 
@@ -184,7 +185,8 @@ by its **own real DSH session** (standard agent preset with its base tools plus 
 document tools — 2 graph, 3 evidence and 4 article — workspace sandbox, usage, approval fixed to
 `never`, official resume; sessions are read passively through the Host `state()`/`events()` history
 API, with `inspect()` only as a legacy fallback). Notes stream over NDJSON (`skill-context`,
-`graph-context`, `article-context`, `edge-context`, `attachments-context`, `session`, `accepted`,
+`graph-context`, `article-context`, `edge-context`, `attachments-context`, `file-memory`, `session`,
+`accepted`,
 `turn-start`, `todo-write`, `request-header`, `text-delta`/`reasoning-delta`, `assistant-final`,
 `tool-call`/`tool-result`, `turn-end`, `citations`, `naming`, `error`, `done`).
 
@@ -225,7 +227,9 @@ article is reachable on demand through four scope-local agent tools — `article
 **Multi-file input.** The note composer accepts up to 20 files per note root, uploaded to the root
 session's `attachments/` directory through the note attachments routes; the next turn injects an
 `[attachments-context]` block (UTF-8 byte budget configurable, default `0` = all attachment context;
-a positive budget clips it). The user message text is never rewritten.
+a positive budget clips it). The user message text is never rewritten. Per-turn attachments are
+separate from the **persistent file memory** described in the next section: attachments apply to the
+current turn only, file memory survives every turn of the note.
 
 **Reference chips.** Assistant text is tokenized into safe DOM: plain http(s)/markdown links open in a
 new tab, `[ev:<id>]` opens the evidence entry, `[[block:<blockId>]]` jumps the reader to that block,
@@ -239,6 +243,80 @@ different notes stay parallel). Note sessions are only ever **archived/unarchive
 Host-native `workspaceController` (reversible, optional `stopActivity`, never hard-deleted, session
 logs kept); the notes list and detail carry a derived `archived:boolean` which drives the graph “归”
 badge. The legacy job-scoped notes UI in `reader.html` remains for compatibility.
+
+## Persistent file memory
+
+Every note node has a persistent **file memory** in the workbench notes panel, above the composer:
+upload a file there and it stays available for every later turn of that note, unlike the per-turn
+attachments that only apply to one message. The panel shows a title and a count (`n / 100`), a
+multi-select upload button, a refresh action, one chip per entry (name, size, text preview, remove)
+and a status line; clicking a chip opens the text preview (binaries show a “use the file tools”
+hint with the path). On a Host without the feature the panel shows a readable “file-memory API not
+available” state, disables its controls and never blocks sending a turn.
+
+**Storage and boundary.** File memory is ordinary workspace data, not a second backend. Inside the
+document workspace each note root folder holds its index and payloads:
+
+```text
+<doc>/notes/<rootId>/file-memory.json              { version: 1, entries: [...] }
+<doc>/notes/<rootId>/file-memory/<id>-<name>       one payload per entry
+```
+
+A root without the index reads as empty and no file is created just because a note is read, so
+documents from older versions are unaffected. The files live inside the plugin workspace and are
+never copied outside it. Their previews and content are injected into note turns as described below,
+which means the files you upload are sent to the selected model route as part of the note context —
+nothing else leaves the machine for them.
+
+**Entries and limits.** An entry carries `id` (`mem-<uuid>`), display `name`, `bytes`, `mime`,
+`sha256`, `createdAt`/`updatedAt`, the ids of the notes that see it and a text `preview`. Each note
+root holds at most **100 entries**; a new entry beyond that is HTTP 409 `file-memory/limit`, while
+overwriting an existing name still works. Each file is capped by the existing `maxUploadBytes`
+(120 MiB by default; larger uploads are 413). Uploading the same name to the same note overwrites
+that entry in place (same id, `overwritten:true`) and two notes may each own an entry with the same
+name. Names are sanitized (path separators replaced, leading/trailing dots and spaces removed,
+≤120 characters). Text-like files (text MIME types and common document/source extensions) get a
+preview built from the first 32 KiB, decoded and clipped to **5000 characters**; PDFs, images and
+other binaries keep an empty preview and are never parsed. Writes are atomic (temp+rename with
+bounded retries on transient Windows sharing errors) and serialized per note root.
+
+**Per-turn context.** A note turn whose note sees at least one entry gets a `[file-memory]` block
+after `[attachments-context]` and before the evidence/session blocks, with one line per visible
+entry (`id | name (size, mime) → host absolute path | preview: ≤200 characters`). Its byte budget is
+the existing `notes.context.attachments` setting (`0` = unlimited; a positive value caps this block)
+and the NDJSON frame `{type:'file-memory', bytes, count, truncated}` reports what was injected. The
+full text is never injected automatically; it is reached through the scope-local tools below.
+
+**Scope-local tools.** Every note session registers two agent-scoped tools that only see the current
+note: `file_memory_list` (no arguments; id/name/bytes/mime/createdAt, a ≤200-character preview and
+the host path) and `file_memory_read {memoryId}` (text files: up to 64 KiB of text; binaries:
+metadata plus the host path with a hint to read it with the file tools). Business failures are
+structured results (`memory-not-found`, `missing-memory-id`, `note-not-found`), never thrown
+exceptions, and a note can never read an entry it does not see.
+
+**Child inheritance and reference counting.** Creating a child note gives the new node the parent's
+**visibility** — the entries' visible note ids gain the child id, no file is copied — before the
+first graph sync, so inherited entries are present immediately. Root notes start empty. Inheritance
+is idempotent and skips a name the child already owns. Removing an entry (`DELETE …?memoryId=`)
+detaches it from the current note only; the entry and payload are deleted when the last reference is
+removed (`deleted:true`), while a child detaching leaves the parent's copy intact (`deleted:false`).
+
+**Graph data flow.** The node workScene appends one `{name, bytes, kind:'file-memory'}` artifact per
+visible entry; the `file-memory.json` index is not an artifact, and a workspace file with the same
+name wins so artifact names stay unique. Upload, detach and child inheritance refresh the graph node,
+so `GET …/graph`, graph queries and the graph context “products” lines list the memory names, and a
+child node shows what it inherited. The existing workScene bounds still apply (the Host keeps up to
+40 artifacts / 4000 name characters; the graph stores at most 20 artifacts / 32 KiB per scene and
+trims with a log).
+
+**HTTP and health.** `GET …/notes/<noteId>/file-memory` lists the entries visible to the note (with
+`path`), `POST ?name=` stores the raw request body (the same mode as attachments) and
+`DELETE ?memoryId=` detaches; the note detail response also carries `fileMemory`, while the note
+list stays lightweight. `GET /api/health` advertises `notesApi.fileMemory:true`,
+`notesApi.fileMemoryLimit:100` and a static `fileMemoryApi` descriptor (route, methods, limit,
+preview length, context block, tools, artifact kind, inheritance). The workbench counts the current
+note's visible entries while the server cap counts every entry of the root, so a full root can
+reject an upload while the panel shows fewer than 100.
 
 ## Document graph and evidence tree
 
@@ -354,8 +432,9 @@ still loads (pure normalization does not query the catalog), but the next save v
 
 **Limits of this release.** There is no connectivity test (`POST /models/test` is not implemented): a
 configured route is exercised by the first real translation or note turn, and an unusable route
-surfaces through the normal job/note error path. The panel requires plugin 1.12.0; against an older
-Host (`404`/`405`/`501`) it shows a readable “not enabled” state and leaves the other tabs untouched.
+surfaces through the normal job/note error path. The panel is part of this plugin release; on a Host
+still running an older plugin build (`404`/`405`/`501` from the models API) it shows a readable “not
+enabled” state and leaves the other tabs untouched.
 
 ## Architecture
 
@@ -405,6 +484,7 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
           note nodes → real DSH sessions (session/event → NDJSON; transcript from session logs)
           note context → [article-context] + 4 scope-local article_* tools
           note attachments → <doc>/notes/<rootId>/attachments/ + [attachments-context]
+          note file memory → <doc>/notes/<rootId>/file-memory.json + file-memory/ + [file-memory]
           post-turn naming → one-line node title (titleSource summary) + empty parent-edge label
           notes graph UI → assets/graph-console.js in the notes tab; assets/graph-window.html popup
           skill injection → runtime skill store; base every turn / workflow in code mode (full text)
@@ -447,6 +527,10 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
   (cwd = the root folder, approval pinned to `never`, official resume). The Host streams normalized
   NDJSON events and derives transcripts from the authoritative session log through the Host
   `state()`/`events()` API.
+- Note file memory is Host-authoritative as well: `lib/file-memory.js` keeps one index plus payloads
+  per note root, serializes writes per root and backs the workbench panel, the `[file-memory]`
+  context block, the two scope-local tools and the `kind:'file-memory'` workScene artifacts.
+  Inheritance only adds note ids to existing entries and never copies files.
 - The runtime skill store is Host-authoritative (`lib/skill-store.js`); the bundle `skills/` files are
   a read-only first-run seed. The public evidence tree is Host-authoritative (`lib/evidence.js`).
 - The document graph is Host-authoritative (`lib/graph.js`): tombstones, audit-before-save, idempotent
@@ -464,14 +548,14 @@ described in [Reference and context markers](#reference-and-context-markers).
 
 | Area | Endpoints |
 |---|---|
-| health | `GET /api/health` — `version` (plugin version, currently `1.12.0`), `codegen` (host reload probe, currently `v1.22.0-unlimited-budgets-auto-align`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
+| health | `GET /api/health` — `version` (plugin version, currently `1.13.1`), `codegen` (host reload probe, currently `v1.24.0-file-memory-100`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
 | model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
 | skills (runtime store) | `GET/POST /api/skills`; `GET/PATCH/DELETE /api/skills/<id>`; `POST /api/skills/preview` (`{mode, skill?, skills?}`, same context builder as real injection; full text, `budget.maxChars:0` = unlimited); `POST /api/skills/restore` |
 | inputs | `GET /api/pdfs`; `POST /api/upload?name=` |
 | jobs | `GET/POST /api/jobs`; `GET /api/jobs/<id>`; `POST /api/jobs/<id>/cancel`; `DELETE /api/jobs/<id>` (settled only; queued/running → 409 must cancel first; removes record + job dir, keeps document-workspace outputs). `POST /api/jobs` accepts a workspace-relative `path` **or** a library `docId` (docId wins), plus `targetLang`, `maxTerms` (0 = model decides), `translateReferences`, and per-job `equationRepair`/`qaMode`/`reasoningEffort`/`inlineReasoningEffort` overrides; duplicate document/source → 409 `existingJobId` |
 | reader data | `GET /api/jobs/<id>/reader` (**ReaderModelV2**, `version:2`; lazily builds/persists alignment v2 for legacy jobs; 404 unknown job, 409 no extraction/translations; plain data, no HTML); `GET /api/jobs/<id>/alignment` |
 | comparison (legacy) | `GET /api/jobs/<id>/compare-model` (v3 / `rowLevel:"sentence"`, kept for compatibility); `GET /api/jobs/<id>/alignment-v2` (v2, generator `compare-v2.4`) |
-| document notes (real sessions) | `GET/POST /api/library/documents/<docId>/notes` (`includeDeleted=0\|1`); `GET …/notes/<noteId>` (list + detail; the detail also carries `attachments` and the additive `edgeInjection` metadata; every record carries a derived `archived:boolean`); `POST …/notes/<noteId>/messages` (body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`; NDJSON; concurrent turn → 409 JSON; bad mode/skill → 400; tombstoned note → 409 `note/deleted`; the configured turn timeout (Models tab, `0` = no timeout) emits an `error` frame then cancels); `POST …/notes/<noteId>/stop`; `GET/POST/DELETE …/notes/<noteId>/attachments` (`POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤20 per note root → 409 `note/attachment-limit`); `GET …/notes/<noteId>/session` (`archived:true\|false\|null`); archive/unarchive through the Host-native workspace controller |
+| document notes (real sessions) | `GET/POST /api/library/documents/<docId>/notes` (`includeDeleted=0\|1`); `GET …/notes/<noteId>` (list + detail; the detail also carries `attachments`, `fileMemory` and the additive `edgeInjection` metadata; every record carries a derived `archived:boolean`); `POST …/notes/<noteId>/messages` (body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`; NDJSON; concurrent turn → 409 JSON; bad mode/skill → 400; tombstoned note → 409 `note/deleted`; the configured turn timeout (Models tab, `0` = no timeout) emits an `error` frame then cancels); `POST …/notes/<noteId>/stop`; `GET/POST/DELETE …/notes/<noteId>/attachments` (`POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤20 per note root → 409 `note/attachment-limit`); `GET/POST/DELETE …/notes/<noteId>/file-memory` (`GET` visible entries with `path`; `POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤100 entries per note root → 409 `file-memory/limit`, same name overwrites in place; `DELETE ?memoryId=` detaches, a payload is deleted with its last reference; every successful mutation refreshes the graph node); `GET …/notes/<noteId>/session` (`archived:true\|false\|null`); archive/unarchive through the Host-native workspace controller |
 | document article (read-only) | `GET /api/library/documents/<docId>/article` (outline + `apiVersion:1`; untranslated → `article:null` + `reason:'article-not-ready'`); `GET …/article/outline`; `GET …/article/segment?noteId=` (this node's seed-resolved slice + the exact injected `[article-context]`; `noteId` required → 400). Read-only, never returns whole block bodies |
 | document graph (host-authoritative) | `GET …/graph` (idempotent backfill + summary); `GET …/graph/nodes/<noteId>?includeDeleted=0\|1` (tombstones 404 by default; `context` is the parent chain, byte-capped only when a positive graph budget is set); `GET …/graph/edges/<edgeId>` (removed/dangling 404 by default; includes `label`); `GET …/graph/audit?limit=&before=&nodeId=`; `POST …/graph/auto-label` (`{edgeId}` → one bounded model call, failure keeps the label empty); `POST …/graph/patches` and `POST …/graph` (schema-validated GraphPatch: `setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`; tombstone semantics, audit-before-save, `auditId`/`auditIds` in the response) |
 | document evidence tree (host-authoritative) | `GET/POST …/evidence` (summary / add text·path·base64; content-addressed and idempotent); `GET …/evidence/<evidenceId>` (entry + blob utf8/base64); `GET …/evidence/query?id=&query=&tags=&kind=&noteId=`; `POST …/evidence/links`; `GET …/evidence/export` |
@@ -519,7 +603,10 @@ The bundle patch inserts one row; edit `config` in a profile patch to tune it:
 
 `workspaceDir` is where PDFs, job outputs and the material library live. It is optional: when empty
 the plugin uses the session's working directory, and a profile that keeps its data elsewhere pins this
-one value in its own `cordis.patch.yml` (the bundle itself ships no machine paths).
+one value in its own `cordis.patch.yml` (the bundle itself ships no machine paths). Whatever it
+resolves to is the **only** source root: `POST /api/jobs` resolves `path` (absolute or relative)
+against the workspace and rejects anything outside it, so the source PDF is always a workspace file.
+`workspaceDir` being empty changes where the workspace is detected, not what may be read.
 
 The environment keys are all optional and empty by default — the Host discovers them per machine
 (see [ENVIRONMENT.md](ENVIRONMENT.md)):
@@ -582,8 +669,9 @@ open; Word documents are always read-only previews (edit them externally and ref
   uploads).
 - **Document workspaces**: `<docsRoot>/<docId>/` (default docsRoot
   `<workspace>/.dsh-paper-translator/library/docs`): `source/`, `work/`, `output/` (complete outputs
-  aggregated from finished jobs), `notes/<rootId>/` (`root.json` + `nodes/*.json` + `attachments/`),
-  `graph/` (`graph.json` + `.bak` + `snapshots/<sha256>.json` + `audit.jsonl`), `evidence/`
+  aggregated from finished jobs), `notes/<rootId>/` (`root.json` + `nodes/*.json` + `attachments/`,
+  plus `file-memory.json` and `file-memory/<id>-<name>` for the persistent file memory), `graph/`
+  (`graph.json` + `.bak` + `snapshots/<sha256>.json` + `audit.jsonl`), `evidence/`
   (`tree.json` + `.bak` + content-addressed `blobs/<sha256>`).
 - **Note sessions**: each note node's conversation lives in the Host session log (`~/.dsh/sessions/…`,
   the authoritative transcript, read through the Host `state()`/`events()` history API); note JSON only
@@ -702,6 +790,18 @@ job-scoped notes routes is kept only for the `reader.html` fallback UI.
   (unlimited by default, capped when a positive budget is set);
   the user message text is never rewritten. They are ordinary workspace files readable by the note
   agent's own file tools, not a second storage backend.
+- **File memory stays inside the note root and the workspace** — uploaded memory payloads are written
+  under `<doc>/notes/<rootId>/file-memory/` with an atomic index at `<rootId>/file-memory.json`
+  (name sanitized and capped, ≤100 entries per root, ≤ `maxUploadBytes` each, ≤5000-character text
+  preview, never parsed for binaries), surfaced by the `file-memory` routes and injected as a
+  `[file-memory]` block whose budget is the existing note-attachments budget (0 = unlimited). Child
+  notes inherit visibility, not copies; removing an entry detaches it from one note and only the last
+  reference deletes the payload. The files are workspace data, and the injected preview/content is
+  sent to the configured model route as part of the note turn.
+- **Workspace is the only source root** — `resolveSourcePath` accepts an absolute or relative path
+  only when it resolves inside the configured workspace (`workspaceDir`, otherwise the Host working
+  directory), requires a `.pdf` file within `maxUploadBytes`, and rejects everything else. There is
+  no session-working-directory fallback on any platform; the macOS line carries the same rule.
 - **Document graph is host-authoritative** — only the Host writes `<doc>/graph/`; note agents submit
   schema-validated GraphPatches through the agent-scoped `graph_patch`/`graph_query` tools or the HTTP
   patch route, and both share one validation/apply path. An agent may only mutate its own subtree (403
@@ -761,7 +861,7 @@ second state store: every marker resolves against Host data and unknown ids rend
 | `[[block:<blockId>]]` | Jump the bilingual reader to that block (`PTCompare.focusBlock`); needs a translated document. |
 | `[[file:<path>]]` | Open the document workspace file preview; paths outside the workspace fall back to a copy-path hint. |
 | `[[note:<noteId>]]` | Switch the workbench to that note. |
-| `[skill-context]`, `[graph-context]`, `[edge-context]`, `[article-context]`, `[attachments-context]`, `[evidence-context]` | Budgeted context blocks injected into a note turn; they are reported as NDJSON frames (except `[evidence-context]`, which is part of the injected prefix) and stripped from visible user bubbles. |
+| `[skill-context]`, `[graph-context]`, `[edge-context]`, `[article-context]`, `[attachments-context]`, `[file-memory]`, `[evidence-context]` | Budgeted context blocks injected into a note turn; they are reported as NDJSON frames (except `[evidence-context]`, which is part of the injected prefix) and stripped from visible user bubbles. `[file-memory]` sits after `[attachments-context]`. |
 | `引用:` `句对:` `页:` `文本:` | Lines inside an `[edge-context]` block (seed/edge payload, sentence pair, page and text). |
 | `关系:` `边传递:` `已删除父节点:` | Lines inside a `[graph-context]` parent chain (relation label, 500-character edge delta, tombstoned ancestor). |
 | `[公式]` | Reader badge shown instead of raw LaTeX when KaTeX hydration fails for a formula span. |
@@ -776,7 +876,9 @@ machine; **macOS** platform code paths are unit-tested and the mocked suite runs
 GitHub Actions runner, but a real DSH + PyMuPDF + Chrome run awaits **user verification**; **Linux** is
 unverified and currently **not a maintenance target** — its platform detection code is retained and
 the mocked `ubuntu-latest` CI branch still runs, but CI proves branches only, not a real run. No Linux
-support is claimed. Full matrix, discovery order, common install locations, troubleshooting and how to
+support is claimed. Every platform accepts source PDFs from the plugin workspace only; the macOS line
+uses the same workspace-only rule (its earlier session-working-directory source root was removed).
+Full matrix, discovery order, common install locations, troubleshooting and how to
 submit macOS evidence: [PLATFORMS.md](PLATFORMS.md).
 
 ## Known limitations
@@ -839,6 +941,16 @@ submit macOS evidence: [PLATFORMS.md](PLATFORMS.md).
   per request (raw body + `?name=`), names are sanitized and same-name overwrites. Listing/URLs reuse
   the read-only document file-content route, so a file deleted from disk disappears from the list. The
   `[attachments-context]` block is omitted entirely when the note has no attachments.
+- **File memory**: ≤100 entries per note root (the server counts every entry of the root, while the
+  workbench counts the current note's visible entries, so a full root can reject an upload while the
+  panel shows fewer than 100), ≤ `maxUploadBytes` per file, and 5000-character previews for text files
+  only — PDFs/images/binaries keep an empty preview and are never parsed. There is no dedicated
+  file-memory content-download route in this version: the workbench opens the text preview or shows a
+  binary hint with the path, and the full content is reached through the note agent's file tools or
+  `file_memory_read`. Inherited entries are shared (not copied), deleting detaches a note and only the
+  last reference removes the payload; the graph shows the names as `kind:'file-memory'` workScene
+  artifacts under the existing artifact caps, and no cross-window broadcast is sent for a memory
+  change. Old note roots without the index read as empty.
 - **Auto naming and edge labels are best-effort**: after a successful turn the Host makes up to two
   bounded model calls (node title, empty parent-edge label) with short timeouts; a failure falls back to
   a deterministic one-line title/label and never blocks the turn or `done`. `titleSource:'manual'`
@@ -939,10 +1051,10 @@ submit macOS evidence: [PLATFORMS.md](PLATFORMS.md).
 ## Development, tests and CI
 
 Repository layout: `index.js` + `lib/` (Host: jobs, library, reader model, notes, graph, evidence,
-skills, article access, naming, model settings), `client.js` (console), `assets/` (workbench, reader,
-graph console/window, shared renderer), `python/` (PyMuPDF extraction + renderer), `tools/` (mocked
-offline tests and CI helpers), `.github/workflows/` (CI + publish), `docs/` (environment, platforms and
-this reference).
+article access, file memory, skills, naming, model settings), `client.js` (console), `assets/`
+(workbench, reader, graph console/window, shared renderer), `python/` (PyMuPDF extraction + renderer),
+`tools/` (mocked offline tests and CI helpers), `.github/workflows/` (CI, the automated Windows
+release and the paused npm publish), `docs/` (environment, platforms and this reference).
 
 ```bash
 npm test                # = node tools/run-tests.mjs (mocked offline suite)
@@ -967,42 +1079,40 @@ npm run ci              # all of the above
   ordering, headless-Chrome argv, workspace path rules) and the model configuration by
   `tools/test_model_settings.mjs`; the Models panel is covered by `tools/test_models_ui.mjs` and the
   reader Auto-align/highlight contract by `tools/test_reader_align.mjs` (static source checks plus a
-  DOM-shim behavioural test).
-- CI (`.github/workflows/ci.yml`) runs the Windows line on every push/PR with two jobs: `verify` on ubuntu-latest with a
+  DOM-shim behavioural test). The persistent file memory is covered at the storage layer by
+  `tools/test_file_memory.mjs` (overwrite, 100-entry limit, previews, inheritance, reference-counted
+  detach, path escapes, atomic and concurrent writes, old-data empty read), through the real note
+  routes, tools and graph artifacts in `tools/test_host.mjs`, and the notes-panel UI by
+  `tools/test_workbench_memory.mjs` (static + DOM-shim behaviour).
+- CI (`.github/workflows/ci.yml`) runs on every push/PR with two jobs: `verify` on ubuntu-latest with a
   Node 20 / 22 / 24 matrix (workflow-YAML lint, `node --check` over every tracked `.js`/`.mjs`,
   `python -m py_compile`, the mocked suite in strict mode, the repository hygiene gate and the npm
   tarball audit), and `cross-platform` on `ubuntu-latest` / `macos-latest` / `windows-latest` with
   Node 22 + Python 3.12 (the same static checks, `tools/test_platform.mjs`, the strict mocked suite and
   hygiene). The cross-platform job proves the platform branches and the mocked suite only — it does not
   start DSH, PyMuPDF or Chrome.
-- Release for this line (`.github/workflows/release-macos.yml`) runs on `v*-macos` tags (or a manual dispatch naming an existing
-  tag): it first proves the real macOS toolchain on a `macos-latest` runner
-  (`tools/ci/check-macos-toolchain.mjs`: env probe → synthetic-paper extraction → renderer → the exact
-  headless-Chrome argv used for the delivered PDF), then verifies the tag equals `v` + `package.json`
-  version + `-macos`, runs the workflow lint, `node --check`, `python -m py_compile`, the strict mocked suite, the
-  hygiene gate and the tarball audit, and builds
-  `dsh-paper-translator-<version>-macos.tgz` plus its SHA-256 and attaches both to a separate
-  `(macOS)` release for that tag. The release tag must be `v` + version + `-macos`, so the Windows
-  release of the same version is never touched.
-- Publish (`.github/workflows/publish.yml`) runs on `v*` tags (a manual dispatch also runs the checks
-  and publishes only when its `publish` input is literally `publish`): it verifies that the tag equals
-  `v` + `package.json` version, runs the same tests/hygiene/pack checks, then publishes with
+- Publish (`.github/workflows/publish.yml`) runs on `v*` tags but excludes `v*-macos` (the macOS line
+  has its own release workflow; a manual dispatch also runs the checks and publishes only when its
+  `publish` input is literally `publish`): it verifies that the tag equals `v` + `package.json`
+  version, runs the same tests/hygiene/pack checks, then publishes with
   `npm publish --provenance --access public`. When the `NPM_TOKEN` secret is missing it prints a skip
   notice and still succeeds; add the secret and re-run to publish.
-- **Current distribution is GitHub Releases, not npm.** npm publishing is paused, and the published
-  assets are labelled by the platform they were validated on: version **1.12.0** already has its
-  **Windows** release (`dsh-paper-translator-1.12.0-windows.tgz`, *dsh-paper-translator 1.12.0
-  (Windows)*), which is unchanged. This macOS adaptation keeps the **same version number** and is
-  published as a separate `(macOS)` release (`dsh-paper-translator-1.12.0-macos.tgz`,
-  *dsh-paper-translator 1.12.0 (macOS)*). The code itself is plain JavaScript plus the Python scripts
-  with no native binaries; only the local runtime differs, and the plugin detects it on every start.
-  The macOS line's CI (`.github/workflows/ci-macos.yml`) runs on `macos-*` pushes and adds the real
-  `macos-toolchain` job; its release (`.github/workflows/release-macos.yml`) runs on `v*-macos` tags, verifies the tag is
-  `v` + `package.json` version + `-macos`, runs the workflow/tests/hygiene/pack checks, builds the
-  macOS tarball and attaches it to its own release; `publish.yml` remains the (paused) npm path.
-  Install the tarball as a local DSH package (`dsh plugin --profile <name> add <path-to-tgz>`, or the
-  Plugins page's local-path install), then reload DSH. There is no Linux build: Linux is unverified
-  and not a maintained target in this version.
+- **Windows releases are automated.** `.github/workflows/release-windows.yml` listens for `v*` tags
+  (excluding `v*-macos`) and for a manual `workflow_dispatch` with an existing tag: both jobs check
+  out that tag, verify the tag equals `v` + `package.json` version, run the workflow lint,
+  `node --check`/`py_compile`, the strict mocked suite and the hygiene gate on Windows, then build
+  `dsh-paper-translator-<version>-windows.tgz` + `.sha256` on Ubuntu and create or update the
+  `(Windows)` release (`gh release create --verify-tag`; an existing release only gets its assets
+  replaced with `--clobber` and its canonical title enforced, historical notes are kept). The asset is
+  always built from the tag commit, never from a branch HEAD. See [RELEASES.md](RELEASES.md).
+- **Current distribution is GitHub Releases, not npm.** npm publishing is paused, so each release page
+  carries a platform-labelled downloadable tarball (for example
+  `dsh-paper-translator-1.13.1-windows.tgz` under *dsh-paper-translator 1.13.1 (Windows)*). Release
+  titles and asset names always name the platform; the macOS line publishes
+  `dsh-paper-translator-<version>-macos.tgz` as a separate `(macOS)` release after it adapts the same
+  version, and no Linux build is published for this version. Install the tarball as a local DSH package
+  (`dsh plugin --profile <name> add <path-to-tgz>`, or the Plugins page's local-path install), then
+  reload DSH.
 - `assets/reader-sample.json` is a **fully synthetic demo sample** (a 2-page fictional paper) used by
   `reader.html?mock=1`; it contains no material from any real publication. The repository ships no user
   papers, jobs or notes.

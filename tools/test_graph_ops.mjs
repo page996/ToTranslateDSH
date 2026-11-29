@@ -469,8 +469,8 @@ const graphViewSource = await fsp.readFile(path.join(repoRoot, 'assets', 'graph-
 assert.ok(graphViewSource.includes('label: str(merged.label)'), 'graph-view.js normalizes the additive edge label');
 assert.ok(graphViewSource.includes('renderEdgeLabels'), 'graph-view.js renders SVG edge labels');
 assert.ok(graphViewSource.includes('pt-gv__edge-label'), 'graph-view.js emits the edge-label class');
-assert.ok(windowHtml.includes('./graph-console.js?v=20261129-pt17'), 'graph-window.html loads the console with the PT-15 asset version');
-assert.ok(windowHtml.includes('./graph-window.js?v=20261129-pt17'), 'graph-window.html loads its own script with the PT-15 asset version');
+assert.ok(windowHtml.includes('./graph-console.js?v=20261129-pt19'), 'graph-window.html loads the console with the PT-15 asset version');
+assert.ok(windowHtml.includes('./graph-window.js?v=20261129-pt19'), 'graph-window.html loads its own script with the PT-15 asset version');
 assert.ok(windowSource.includes('/messages'), 'graph-window.js posts the prompt to the note messages endpoint');
 assert.ok(windowSource.includes('pt-paper-graph'), 'graph-window.js joins the shared graph BroadcastChannel');
 

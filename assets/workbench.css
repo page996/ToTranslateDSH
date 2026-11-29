@@ -191,6 +191,52 @@ html, body {
 .notes-actions #wb-notes-harness { margin-left: auto; }
 #wb-notes-input:disabled { opacity: .6; }
 
+/* ----------------------------------------------- PT-19 §5.3: file memory */
+/* Composer-adjacent block for the note's durable file memory. Shares the notes
+ * panel palette (default/hover/active) and stays compact so the composer and
+ * the per-turn attachment row remain the primary surface. */
+.notes-memory {
+  flex: none; margin: 0 6px 4px; padding: 4px 6px 3px;
+  border: 1px solid #e6ebf1; border-radius: 7px; background: #fbfcfe;
+}
+.notes-memory[hidden] { display: none; }
+.notes-memory-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.notes-memory-title { flex: none; font-size: 10.5px; font-weight: 600; color: #2f3b49; }
+.notes-memory-count { flex: none; font-size: 10px; color: var(--wb-muted); }
+.notes-memory-spacer { flex: 1; min-width: 0; }
+.notes-memory-head .pane-btn { flex: none; height: 20px; padding: 1px 6px; font-size: 10.5px; }
+.notes-memory-head .pane-btn:disabled { opacity: .45; cursor: not-allowed; }
+.notes-memory-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 0; max-height: 74px; overflow: auto; }
+.notes-memory-chip {
+  display: inline-flex; align-items: center; gap: 3px; max-width: 100%;
+  padding: 1px 4px 1px 5px; border: 1px solid #d9e2ec; border-radius: 999px;
+  background: #fff; font-size: 10.5px; color: #33404e;
+}
+.notes-memory-chip[data-status="uploading"] { border-color: #c6d8ea; background: #f2f7fd; color: #24527d; }
+.notes-memory-chip[data-status="error"] { border-color: #f0c2c2; background: #fdf0f0; color: #8c2f2f; }
+.notes-memory-icon { flex: none; font-size: 10px; }
+.notes-memory-name {
+  flex: 0 1 auto; min-width: 0; max-width: 180px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0;
+  background: transparent; color: inherit; font: inherit;
+  text-decoration: underline dotted; cursor: pointer;
+}
+.notes-memory-name:hover { color: #1f4f86; }
+.notes-memory-size { flex: none; color: #8a94a3; }
+.notes-memory-remove {
+  flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: #8a94a3; font: inherit; font-size: 12px;
+  line-height: 14px; cursor: pointer;
+}
+.notes-memory-remove:hover { background: #f0c2c2; color: #8c2f2f; }
+.notes-memory-empty { padding: 2px 0 0; font-size: 10.5px; color: var(--wb-muted); }
+.notes-memory-empty[hidden] { display: none; }
+.notes-memory-status { font-size: 10.5px; color: var(--wb-muted); }
+.notes-memory-status:empty { display: none; }
+.notes-memory-status[data-kind="ok"] { color: #2f7a4e; }
+.notes-memory-status[data-kind="warn"] { color: #8c5a12; }
+.notes-memory-status[data-kind="error"] { color: #8c2f2f; }
+
 /* ------------------------------------------------------------ graph pane */
 .graph-list { flex: none; max-height: 36%; overflow: auto; border-bottom: 1px solid var(--wb-border); padding: 4px; }
 .graph-node {

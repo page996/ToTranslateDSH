@@ -1,0 +1,222 @@
+name: Release Windows
+
+# Publishes the Windows build of the version declared by `package.json`.
+#
+# The Windows line lives on `main`: version 1.13.0 is published as tag `v1.13.0`
+# with the asset `dsh-paper-translator-1.13.0-windows.tgz` and its `.sha256`.
+# The macOS line shares the same version number but uses a platform-suffixed tag
+# (`v1.13.0-macos`) and its own workflow on the `macos-*` branch; this workflow
+# never listens for, builds or touches a macOS tag.
+#
+# Invariant: the asset is built from the tag commit, never from a branch HEAD.
+# A tag push checks out its own tag; a manual dispatch checks out `inputs.tag`.
+# `gh release create` additionally refuses a tag that does not exist
+# (`--verify-tag`). Rebuilding an existing release only replaces its assets with
+# `--clobber` and enforces the canonical title; the historical release notes are
+# never overwritten.
+#
+# This workflow never publishes to a package registry: the npm path stays in
+# publish.yml and is paused.
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '!v*-macos'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing Windows release tag to rebuild (for example v1.13.0)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Gate the release on the same checks a normal commit runs, executed on a
+  # Windows runner so the tagged source is proven on the platform it ships for.
+  verify:
+    name: verify the tag on Windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          # A manual dispatch must build the tag named in `inputs.tag`, not the
+          # default-branch HEAD; a tag push checks out its own tag ref.
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The tag must be `v` + `package.json` version, so a Windows asset can
+      # never claim a version the repository does not declare at that commit.
+      - name: Resolve and verify the release tag
+        shell: bash
+        env:
+          # Never interpolate a workflow input into a shell script body; values
+          # arrive through the environment and are validated before use.
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=invalid Windows tag::tag '${tag}' must match v<major>.<minor>.<patch> (macOS tags end in -macos and are released by the macOS line)"
+            exit 1
+          fi
+          version=$(node -p "require('./package.json').version")
+          expected="v${version}"
+          if [ "${tag}" != "${expected}" ]; then
+            echo "::error title=tag mismatch::tag ${tag} must be ${expected} (package.json at the tag says ${version})"
+            exit 1
+          fi
+          echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "release ${tag} (package version ${version}, Windows build)"
+
+      - name: Workflow YAML lint
+        run: node tools/ci/check-workflows.mjs
+
+      - name: Syntax check every tracked JS module (node --check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r file; do
+            node --check "$file"
+            count=$((count + 1))
+          done < <(git ls-files '*.js' '*.mjs')
+          echo "node --check passed for ${count} files"
+
+      - name: Python byte-compile (python -m py_compile)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile python/*.py tools/*.py
+          echo "python -m py_compile passed"
+
+      - name: Mocked offline tests
+        shell: bash
+        env:
+          PT_REQUIRE_ALL_TESTS: '1'
+        run: node tools/run-tests.mjs
+
+      - name: Repository hygiene gate
+        shell: bash
+        run: node tools/ci/check-repo-hygiene.mjs
+
+  release:
+    name: build and attach the Windows tarball
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          # Same rule as the verify job: a dispatch builds the requested tag, a
+          # tag push builds that tag. The asset therefore always comes from the
+          # tag commit and can never be attached to another tag's release.
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Resolve and verify the release tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=invalid Windows tag::tag '${tag}' must match v<major>.<minor>.<patch> (macOS tags end in -macos and are released by the macOS line)"
+            exit 1
+          fi
+          version=$(node -p "require('./package.json').version")
+          expected="v${version}"
+          if [ "${tag}" != "${expected}" ]; then
+            echo "::error title=tag mismatch::tag ${tag} must be ${expected} (package.json at the tag says ${version})"
+            exit 1
+          fi
+          echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
+
+      # npm names a scoped tarball page996-dsh-paper-translator-<version>.tgz;
+      # the asset keeps the documented platform-labelled name.
+      - name: Build the Windows tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pack --dry-run --json > pack.json
+          node tools/ci/check-pack-contents.mjs pack.json
+          rm -f pack.json
+          npm pack
+          asset="dsh-paper-translator-${RELEASE_VERSION}-windows.tgz"
+          mv ./*.tgz "${asset}"
+          test -s "${asset}"
+          sha256sum "${asset}" | tee "${asset}.sha256"
+          echo "RELEASE_ASSET=${asset}" >> "$GITHUB_ENV"
+          ls -la "${asset}"
+
+      # A new tag gets the standard Windows notes below. An existing release
+      # keeps its historical notes: only the assets are replaced (`--clobber`)
+      # and the canonical `(Windows)` title is enforced.
+      - name: Create or update the Windows GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="$(mktemp)"
+          cat > "${notes}" <<EOF
+          Windows build of version ${RELEASE_VERSION}.
+
+          - Package: \`@page996/dsh-paper-translator@${RELEASE_VERSION}\`
+          - Asset: \`${RELEASE_ASSET}\` (SHA-256 in \`${RELEASE_ASSET}.sha256\`)
+          - Built from tag \`${RELEASE_TAG}\`: the asset is the tarball \`npm pack\` produced at that commit
+          - Requires DSH >= 0.2.2-rc.5
+          - Platform support and evidence: https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/PLATFORMS.md
+
+          ## Install
+
+          1. Download \`${RELEASE_ASSET}\` below.
+          2. Install it as a local DSH package:
+             \`\`\`bash
+             dsh plugin --profile <name> add <path-to-tgz>
+             \`\`\`
+             or use the local-path install in the DSH Plugins page.
+          3. Reload DSH, open the plugin's **Environment** tab and press recheck; install anything missing.
+
+          Release lines and process: https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/RELEASES.md
+
+          The macOS build of ${RELEASE_VERSION} will be published as a separate \`(macOS)\` release once the \`macos-${RELEASE_VERSION}\` line is synced; this workflow never touches it.
+          EOF
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${RELEASE_ASSET}" "${RELEASE_ASSET}.sha256" --clobber
+            gh release edit "${RELEASE_TAG}" --title "dsh-paper-translator ${RELEASE_VERSION} (Windows)"
+          else
+            gh release create "${RELEASE_TAG}" "${RELEASE_ASSET}" "${RELEASE_ASSET}.sha256" \
+              --verify-tag \
+              --title "dsh-paper-translator ${RELEASE_VERSION} (Windows)" --notes-file "${notes}"
+          fi
+          rm -f "${notes}"

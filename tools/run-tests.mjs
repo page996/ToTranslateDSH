@@ -62,6 +62,10 @@ const TESTS = [
   { file: 'tools/test_vision_session.mjs' },
   // PT-17: reader auto-align + highlight band.
   { file: 'tools/test_reader_align.mjs' },
+  // PT-19: workbench file-memory UI (vm/DOM shim over the shipped helpers).
+  { file: 'tools/test_workbench_memory.mjs' },
+  // PT-19: persistent per-note file memory store (storage/inheritance/limits).
+  { file: 'tools/test_file_memory.mjs' },
 ];
 
 const EXCLUDED = [

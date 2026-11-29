@@ -41,6 +41,15 @@ import { createWorkspace } from './lib/workspace.js';
 import { createNoteStore, singleLineTitle } from './lib/notes-store.js';
 import { createNoteSessions } from './lib/note-sessions.js';
 import { createGraph } from './lib/graph.js';
+// PT-19 §5: persistent per-note-root file memory (uploaded files that survive
+// every turn and are inherited by child notes at creation).
+import {
+  createFileMemory,
+  FILE_MEMORY_META_FILE,
+  isTextualFile,
+  MAX_FILE_MEMORY_ENTRIES,
+  MAX_FILE_MEMORY_PREVIEW_CHARS,
+} from './lib/file-memory.js';
 // PT-15: note-scoped article access (original source + translation) and the
 // per-turn node naming/edge-label summaries.
 import {
@@ -119,6 +128,14 @@ const ARTICLE_CONTEXT_BUDGET_BYTES = 2200;
 const MAX_ATTACHMENTS = 20;
 const MAX_ATTACHMENT_NAME_CHARS = 120;
 const ATTACHMENTS_CONTEXT_BUDGET_BYTES = 1200;
+// PT-19 §5: file-memory files persist per note root; the `[file-memory]` prompt
+// block carries a one-line hint per entry (the full text stays behind the
+// scope-local `file_memory_read` tool). Its byte budget is the existing
+// `notes.context.attachments` setting (0 = unlimited), so operators keep one
+// knob for the per-turn file context.
+const FILE_MEMORY_CONTEXT_PREVIEW_CHARS = 200;
+const FILE_MEMORY_TOOL_PREVIEW_CHARS = 200;
+const FILE_MEMORY_READ_MAX_BYTES = 64 * 1024;
 // PT-15 §4.7: post-turn auto naming is a bounded, best-effort enrichment; a
 // slow or failing model must never delay or fail the user's turn.
 const NAMING_TITLE_TIMEOUT_MS = 15000;
@@ -517,7 +534,7 @@ export function apply(ctx, rawConfig = {}) {
   const uploadsRoot = path.join(stateRoot, 'uploads');
   const batchesRoot = path.join(stateRoot, 'batches');
   const token = crypto.randomBytes(24).toString('base64url');
-  const pluginVersion = '1.12.0';
+  const pluginVersion = '1.13.1';
   const jobs = new Map();
   const batches = new Map();
   const queue = [];
@@ -631,6 +648,10 @@ export function apply(ctx, rawConfig = {}) {
     log,
     resolveDocDir: resolveDocumentDir,
   });
+  // PT-19 §5: file memory lives in the root note folder (`file-memory.json` +
+  // `file-memory/<id>-<name>`) and is shared by every note id listed on an entry,
+  // so child notes inherit files without copying them.
+  const fileMemory = createFileMemory({ log });
   const noteSessions = createNoteSessions({
     ctx,
     log,
@@ -879,6 +900,54 @@ export function apply(ctx, rawConfig = {}) {
     ];
     const clipped = clipTextToUtf8Bytes(lines.join('\n'), attachmentsBudget);
     return { text: clipped.text, bytes: clipped.bytes, truncated: clipped.truncated, count: list.length };
+  }
+
+  /* ----------------------------------------------- note file memory (PT-19) --- */
+
+  /**
+   * `[file-memory]` block for one note turn (null when the note sees no file
+   * memory). The per-turn budget is the existing `notes.context.attachments`
+   * setting (PT-17: 0 = unlimited) so file memory shares the operator knob with
+   * per-turn attachments. Only a single-line hint per entry is injected; full
+   * text is reached through the scope-local `file_memory_read` tool.
+   *
+   * @returns {Promise<{text:string, bytes:number, count:number, truncated:boolean}|null>}
+   */
+  async function noteFileMemoryContext(noteId, located) {
+    const rawBudget = Number(modelSettings.noteContextBudgets().attachments);
+    const budget = rawBudget === 0
+      ? Infinity
+      : (rawBudget > 0 ? rawBudget : ATTACHMENTS_CONTEXT_BUDGET_BYTES);
+    const memory = await fileMemory.list({ rootDir: located.rootDir, noteId });
+    if (!memory.length) return null;
+    const lines = [
+      '[file-memory]',
+      `本节点文件记忆 ${memory.length} 个（持久保存、跨轮次可用；文本全文用 file_memory_read 工具按 id 读取，二进制文件用文件工具按路径读取）：`,
+      ...memory.map((entry) => {
+        const preview = String(entry.preview ?? '').replace(/\s+/g, ' ').trim();
+        const clipped = preview.length > FILE_MEMORY_CONTEXT_PREVIEW_CHARS
+          ? `${preview.slice(0, FILE_MEMORY_CONTEXT_PREVIEW_CHARS)}…`
+          : preview;
+        const suffix = clipped ? ` | preview: ${clipped}` : '';
+        return `- ${entry.id} | ${entry.name} (${formatBytes(entry.bytes)}, ${entry.mime}) → ${entry.absolutePath}${suffix}`;
+      }),
+    ];
+    const block = clipTextToUtf8Bytes(lines.join('\n'), budget);
+    return { text: block.text, bytes: block.bytes, count: memory.length, truncated: block.truncated === true };
+  }
+
+  /** Read at most `maxBytes` from the head of one file (never loads it whole). */
+  async function readFilePrefix(file, maxBytes) {
+    let handle = null;
+    try {
+      handle = await fsp.open(file, 'r');
+      const buffer = Buffer.alloc(maxBytes + 1);
+      const { bytesRead } = await handle.read(buffer, 0, maxBytes + 1, 0);
+      const kept = buffer.subarray(0, Math.min(bytesRead, maxBytes));
+      return { text: kept.toString('utf8'), bytes: bytesRead, truncated: bytesRead > maxBytes };
+    } finally {
+      if (handle) await handle.close().catch(() => {});
+    }
   }
 
   /* ------------------------------------- post-turn naming (PT-15 §4.7) ---- */
@@ -3807,12 +3876,32 @@ export function apply(ctx, rawConfig = {}) {
           namingEvents: ['naming'],
           // PT-15 §4.1: original-article access (bounded block + 4 tools).
           article: true,
+          // PT-19 §5: persistent per-note-root file memory. Static capability
+          // metadata only — health never reads a document/note to advertise it.
+          fileMemory: true,
+          fileMemoryLimit: MAX_FILE_MEMORY_ENTRIES,
           // PT-16: the note-assistant model route + context budgets are
           // configurable from the Model settings tab.
           model: modelSettings.noteRoute(),
           modelConfigurable: true,
           contextBudgets: modelSettings.noteContextBudgets(),
           turnTimeoutMinutes: Math.round(modelSettings.noteTurnTimeoutMs() / 60000),
+        },
+        // PT-19 §5: static descriptor of the persistent file-memory layer
+        // (storage route, prompt block, scope-local tools, graph artifact kind).
+        fileMemoryApi: {
+          version: 1,
+          docScoped: true,
+          noteScoped: true,
+          route: 'library/documents/:docId/notes/:noteId/file-memory',
+          methods: ['GET', 'POST', 'DELETE'],
+          limit: MAX_FILE_MEMORY_ENTRIES,
+          previewChars: MAX_FILE_MEMORY_PREVIEW_CHARS,
+          context: 'file-memory',
+          contextBudget: 'notes.context.attachments',
+          tools: ['file_memory_list', 'file_memory_read'],
+          artifactKind: 'file-memory',
+          inheritance: 'child-notes-at-creation',
         },
         // PT-15 §4.1: static descriptor of the note-scoped article access layer
         // (bounded per-turn block + four scope-local tools). Reads no document.
@@ -3992,7 +4081,7 @@ export function apply(ctx, rawConfig = {}) {
         })(),
         // Reload probe for the universal-acceptance batch: HMR recomposition
         // must expose the current linked-package code generation.
-        codegen: 'v1.22.0-unlimited-budgets-auto-align',
+        codegen: 'v1.24.0-file-memory-100',
         vision,
         tokenProtected: true,
       });
@@ -4400,7 +4489,8 @@ export function apply(ctx, rawConfig = {}) {
         const entries = await fsp.readdir(located.rootDir, { withFileTypes: true });
         for (const entry of entries) {
           if (!entry.isFile() || entry.name.startsWith('.')) continue;
-          if (entry.name === 'root.json') continue;
+          // Note metadata and the file-memory index are bookkeeping, not products.
+          if (entry.name === 'root.json' || entry.name === FILE_MEMORY_META_FILE) continue;
           if (artifacts.length >= MAX_WORKSCENE_ARTIFACTS
             || artifactNameChars + entry.name.length > MAX_WORKSCENE_ARTIFACT_NAME_CHARS) {
             artifactsTrimmed = true;
@@ -4410,11 +4500,32 @@ export function apply(ctx, rawConfig = {}) {
           artifacts.push({ name: entry.name, bytes: info ? info.size : 0, kind: 'file' });
           artifactNameChars += entry.name.length;
         }
-        if (artifactsTrimmed) {
-          log(`graph: workScene artifacts trimmed for ${note.id} (keeping ${artifacts.length} entries, ${artifactNameChars} name chars)`);
-        }
       } catch {
         /* no artifacts yet */
+      }
+      // PT-19 §5.2: file-memory entries are products of this node, so they ride
+      // the same bounded workScene.artifacts list (kind `file-memory`) and become
+      // visible to the graph node/query/context and the child-note data flow. A
+      // name already present as a workspace file wins so the list stays unique.
+      try {
+        const memory = await fileMemory.list({ rootDir: located.rootDir, noteId: note.id });
+        const fileNames = new Set(artifacts.map((artifact) => artifact.name));
+        for (const entry of memory) {
+          if (artifacts.length >= MAX_WORKSCENE_ARTIFACTS
+            || artifactNameChars + entry.name.length > MAX_WORKSCENE_ARTIFACT_NAME_CHARS) {
+            artifactsTrimmed = true;
+            break;
+          }
+          if (fileNames.has(entry.name)) continue;
+          artifacts.push({ name: entry.name, bytes: Number(entry.bytes) || 0, kind: 'file-memory' });
+          fileNames.add(entry.name);
+          artifactNameChars += entry.name.length;
+        }
+      } catch (error) {
+        log(`graph: file-memory artifacts failed for ${note.id}: ${error?.message ?? error}`);
+      }
+      if (artifactsTrimmed) {
+        log(`graph: workScene artifacts trimmed for ${note.id} (keeping ${artifacts.length} entries, ${artifactNameChars} name chars)`);
       }
       const messages = Array.isArray(transcript?.messages) ? transcript.messages : [];
       const lastAssistant = [...messages].reverse().find((message) => message && message.role === 'assistant');
@@ -4743,6 +4854,113 @@ export function apply(ctx, rawConfig = {}) {
       ];
     }
 
+    /**
+     * PT-19 §5.2: scope-local file-memory tools for one note turn. Both are
+     * agent-scoped: they only ever see entries visible to this note id, so an
+     * agent can never read another note's files. `file_memory_read` returns text
+     * inline (≤64KB) and, for binaries, metadata + the host path so the agent can
+     * use its own file tools instead of dumping bytes into the context.
+     */
+    function fileMemoryToolDefinitions(docId, noteId) {
+      const renderJson = (value) => [{ type: 'text', text: JSON.stringify(value).slice(0, 4000) }];
+      return [
+        {
+          name: 'file_memory_list',
+          description: 'List the persistent file-memory files of the current note node (files the user uploaded to this note, or that this node inherited from its parent at creation). Returns id/name/bytes/mime/createdAt, a short preview and the host path; use file_memory_read to read the content.',
+          parameters: {
+            type: 'object',
+            properties: {},
+            additionalProperties: false,
+          },
+          output: {
+            schema: { type: 'object' },
+            render: (_args, value) => renderJson(value),
+          },
+          execute: async () => {
+            const located = await noteStore.locate(docId, noteId);
+            if (!located) return { ok: false, reason: 'note-not-found', message: '当前随笔节点不存在。 / The current note does not exist.' };
+            const memory = await fileMemory.list({ rootDir: located.rootDir, noteId });
+            return {
+              ok: true,
+              count: memory.length,
+              limit: fileMemory.maxEntries,
+              memory: memory.map((entry) => ({
+                id: entry.id,
+                name: entry.name,
+                bytes: entry.bytes,
+                mime: entry.mime,
+                createdAt: entry.createdAt,
+                preview: String(entry.preview ?? '').slice(0, FILE_MEMORY_TOOL_PREVIEW_CHARS),
+                path: entry.absolutePath,
+              })),
+            };
+          },
+        },
+        {
+          name: 'file_memory_read',
+          description: 'Read one file-memory file of the current note by memoryId (from file_memory_list or the [file-memory] context block). Text files return up to 64KB of text; PDFs/images/other binaries return metadata plus a host path and instruct you to read the file with the file tools.',
+          parameters: {
+            type: 'object',
+            properties: {
+              memoryId: { type: 'string', description: 'Memory entry id, e.g. "mem-<uuid>" from file_memory_list.' },
+            },
+            required: ['memoryId'],
+            additionalProperties: false,
+          },
+          output: {
+            schema: { type: 'object' },
+            render: (_args, value) => renderJson(value),
+          },
+          execute: async (args) => {
+            const memoryId = typeof args?.memoryId === 'string' ? args.memoryId.trim() : '';
+            if (!memoryId) return { ok: false, reason: 'missing-memory-id', message: 'file_memory_read 需要 memoryId 参数。 / file_memory_read requires memoryId.' };
+            const located = await noteStore.locate(docId, noteId);
+            if (!located) return { ok: false, reason: 'note-not-found', message: '当前随笔节点不存在。 / The current note does not exist.' };
+            let found;
+            try {
+              found = await fileMemory.read({ rootDir: located.rootDir, noteId, memoryId });
+            } catch (error) {
+              if (error?.status === 400) {
+                return { ok: false, reason: 'memory-not-found', message: String(error.message) };
+              }
+              throw error;
+            }
+            const entry = found.entry;
+            const base = {
+              id: entry.id,
+              name: entry.name,
+              bytes: entry.bytes,
+              mime: entry.mime,
+              createdAt: entry.createdAt,
+              sha256: entry.sha256,
+              path: found.absolutePath,
+            };
+            if (!found.exists) {
+              return { ok: false, reason: 'file-missing', ...base, message: '记忆条目存在但文件已丢失。 / The memory entry exists but its file is missing.' };
+            }
+            if (!isTextualFile(entry.name, entry.mime)) {
+              return {
+                ok: true,
+                binary: true,
+                ...base,
+                message: '二进制文件不内联文本；请用 read/pwsh 等文件工具按 path 读取。 / Binary file: read it with the file tools at `path`.',
+              };
+            }
+            const head = await readFilePrefix(found.absolutePath, FILE_MEMORY_READ_MAX_BYTES);
+            return {
+              ok: true,
+              binary: false,
+              ...base,
+              text: head.text,
+              chars: head.text.length,
+              truncated: head.truncated,
+              readBytes: head.bytes,
+            };
+          },
+        },
+      ];
+    }
+
     // Combined prompt context: skill injection (B8; PT-07 §B1 full text, no
     // character budget) + graph parent chain + the explicit creation-time
     // `[edge-context]` block (PT-13 §3 G4) + public evidence ids. Returns the
@@ -4854,6 +5072,26 @@ export function apply(ctx, rawConfig = {}) {
       } catch (error) {
         log(`notes: attachments context failed: ${error?.message ?? error}`);
       }
+      // PT-19 §5.2: `[file-memory]` sits after `[attachments-context]` and before
+      // the session/user turn. Its own try/catch keeps a memory read failure from
+      // dropping the other prompt blocks (and vice versa).
+      try {
+        const located = await noteStore.locate(docId, noteId);
+        if (located) {
+          const memoryContext = await noteFileMemoryContext(noteId, located);
+          if (memoryContext && memoryContext.text) {
+            parts.push(memoryContext.text);
+            events.push({
+              type: 'file-memory',
+              bytes: memoryContext.bytes,
+              count: memoryContext.count,
+              truncated: memoryContext.truncated === true,
+            });
+          }
+        }
+      } catch (error) {
+        log(`notes: file-memory context failed: ${error?.message ?? error}`);
+      }
       try {
         const evidenceContext = await evidence.contextFor(docId, noteId);
         if (evidenceContext && evidenceContext.text) {
@@ -4876,6 +5114,8 @@ export function apply(ctx, rawConfig = {}) {
       return [
         ...graphToolDefinitions(docId, noteId),
         ...evidenceToolDefinitions(docId, noteId),
+        // PT-19 §5.2: the persistent file memory visible to this note.
+        ...fileMemoryToolDefinitions(docId, noteId),
         ...articleToolDefinitions({
           noteId,
           seed,
@@ -4889,7 +5129,7 @@ export function apply(ctx, rawConfig = {}) {
 
     // The session log is the transcript truth; note JSON stores metadata/edges.
     const docNotesMatch = pathname.match(
-      /^\/paper-translator\/api\/library\/documents\/([^/]+)\/notes(?:\/([^/]+))?(?:\/(messages|stop|session|attachments)(?:\/(archive|unarchive))?)?$/,
+      /^\/paper-translator\/api\/library\/documents\/([^/]+)\/notes(?:\/([^/]+))?(?:\/(messages|stop|session|attachments|file-memory)(?:\/(archive|unarchive))?)?$/,
     );
     if (docNotesMatch) {
       const notesDocId = decodePathSegment(docNotesMatch[1]);
@@ -4960,6 +5200,21 @@ export function apply(ctx, rawConfig = {}) {
             sessionError = String(error?.message ?? error);
             log(`notes: session ensure failed for ${created.id}: ${sessionError}`);
           }
+          // PT-19 §5.1: a child note inherits the parent's file memory before the
+          // first graph sync, so the inherited entries are visible in the node's
+          // workScene artifacts immediately. Metadata only — files are shared.
+          // Best-effort: a failure is logged and never fails the create.
+          if (isChild) {
+            try {
+              await fileMemory.inherit({
+                rootDir: located.rootDir,
+                parentNoteId: created.parentId ?? created.rootId,
+                childNoteId: created.id,
+              });
+            } catch (error) {
+              log(`file-memory: inherit failed for ${created.id}: ${error?.message ?? error}`);
+            }
+          }
           // B5: create/refresh the graph node + honest parent edge for this note.
           try {
             await syncGraphNote(notesDocId, created.id);
@@ -5026,12 +5281,23 @@ export function apply(ctx, rawConfig = {}) {
           } catch (error) {
             log(`notes: attachment listing failed for ${noteId}: ${error?.message ?? error}`);
           }
+          // PT-19 §5.2: the persistent file memory visible to this note rides the
+          // detail response for the composer's memory list. `path` is the host
+          // absolute path (the same shape the attachments response exposes).
+          let fileMemoryList = [];
+          try {
+            fileMemoryList = (await fileMemory.list({ rootDir: located.rootDir, noteId }))
+              .map(({ absolutePath, ...entry }) => ({ ...entry, path: absolutePath }));
+          } catch (error) {
+            log(`notes: file-memory listing failed for ${noteId}: ${error?.message ?? error}`);
+          }
           return sendJson(res, 200, {
             ok: true,
             includeDeleted,
             note: decoratedNote,
             transcript,
             attachments,
+            fileMemory: fileMemoryList,
             session: {
               ...noteSessions.sessionInfo({ sessionId: located.sessionId, cwd: located.rootDir }),
               exists: Boolean(inspected),
@@ -5230,6 +5496,79 @@ export function apply(ctx, rawConfig = {}) {
               if (!ensureInside(dir, target)) return sendError(res, 400, 'attachment path escapes the note directory');
               await fsp.rm(target, { force: true });
               return sendJson(res, 200, { ok: true, removed: name });
+            }
+            return sendError(res, 405, 'method not allowed');
+          } catch (error) {
+            return sendLibraryError(res, error);
+          }
+        }
+        // PT-19 §5.2: persistent file memory of one note. GET lists the entries
+        // visible to this note; POST takes the raw body + `?name=` (same mode as
+        // attachments; the per-file limit is the existing maxUploadBytes); DELETE
+        // detaches `?memoryId=` (an inherited entry is only detached from this
+        // note; the file is removed with its last reference). Every successful
+        // mutation refreshes the graph node so workScene.artifacts reflect the
+        // memory immediately; a sync failure is logged and never fails the upload.
+        if (noteId && action === 'file-memory') {
+          const located = await noteStore.locate(notesDocId, noteId);
+          if (!located) return sendError(res, 404, 'note not found');
+          try {
+            const listMemory = async () => (await fileMemory.list({ rootDir: located.rootDir, noteId }))
+              .map(({ absolutePath, ...entry }) => ({ ...entry, path: absolutePath }));
+            const syncMemoryGraph = async (op) => {
+              try {
+                await syncGraphNote(notesDocId, noteId);
+              } catch (error) {
+                log(`graph: file-memory ${op} sync failed for ${noteId}: ${error?.message ?? error}`);
+              }
+            };
+            if (method === 'GET') {
+              const memory = await listMemory();
+              return sendJson(res, 200, {
+                ok: true,
+                memory,
+                count: memory.length,
+                limit: fileMemory.maxEntries,
+              });
+            }
+            if (method === 'POST') {
+              let body;
+              try {
+                body = await readBody(req, config.maxUploadBytes);
+              } catch (error) {
+                return sendError(res, 413, error.message);
+              }
+              const added = await fileMemory.add({
+                rootDir: located.rootDir,
+                noteId,
+                name: url.searchParams.get('name'),
+                data: body,
+                maxBytes: config.maxUploadBytes,
+              });
+              await syncMemoryGraph('upload');
+              const memory = await listMemory();
+              return sendJson(res, 200, {
+                ok: true,
+                entry: { ...added.entry, path: added.absolutePath },
+                overwritten: added.overwritten,
+                memory,
+                count: memory.length,
+                limit: fileMemory.maxEntries,
+              });
+            }
+            if (method === 'DELETE') {
+              const memoryId = url.searchParams.get('memoryId');
+              const removed = await fileMemory.detach({ rootDir: located.rootDir, noteId, memoryId });
+              await syncMemoryGraph('detach');
+              const memory = await listMemory();
+              return sendJson(res, 200, {
+                ok: true,
+                removed: memoryId,
+                deleted: removed.deleted === true,
+                memory,
+                count: memory.length,
+                limit: fileMemory.maxEntries,
+              });
             }
             return sendError(res, 405, 'method not allowed');
           } catch (error) {

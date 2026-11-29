@@ -3,38 +3,38 @@
 [English](README.md) | 简体中文
 
 面向 DeepSeek Harness 的论文 PDF 翻译、素材库与双语阅读工作台插件：公式感知提取、联网校验术语、
-LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的关系图与证据树。
+LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的关系图、随笔文件记忆与证据树。
 
 在插件的「模型」页配置翻译模型与随笔助手模型、推理档位、批处理/并发、上下文预算（默认不限制）和
 各服务商 API Key；翻译与随笔回合会把论文文本发送给你选择的模型路由。
 
-论文文件、随笔与产物只保存在插件工作区内，外部网络访问仅限术语联网校验和用户主动发起的论文下载。
-Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验证且暂不列为维护目标（平台分支有单元
-测试、mock 测试在 CI 上运行，但只证明分支逻辑）；扫描版/纯图片 PDF 需要 OCR，暂不支持。
+论文文件、随笔与产物只保存在插件工作区内，且**源 PDF 必须位于该工作区内**：解析到工作区外的路径在所有
+平台都会被拒绝（macOS 线同样适用，旧的“Session 工作目录可作为源路径”回退已移除）。上传的随笔文件记忆
+也保存在工作区；其文本预览与内容会作为上下文注入随笔回合，因此会发送给你配置的模型路由。外部网络访问仅
+限术语联网校验和用户主动发起的论文下载。Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验证
+且暂不列为维护目标（平台分支有单元测试、mock 测试在 CI 上运行，但只证明分支逻辑）；扫描版/纯图片 PDF
+需要 OCR，暂不支持。
 
 仓库：<https://github.com/page996/ToTranslateDSH> · 许可证：MIT · 需要 DSH >= 0.2.2-rc.5。
 
 ## 安装
 
-当前版本：**1.12.0**。代码本身与平台无关（纯 JavaScript 加上它调用的 Python 脚本），但发布的
-资产按“验证平台”标注：已发布的 **Windows** 版（`dsh-paper-translator-1.12.0-windows.tgz`）保持不动，
-本 macOS 适配版使用**同一个版本号**、以单独的 `(macOS)` release 发布
-（`dsh-paper-translator-1.12.0-macos.tgz`）。与平台相关的是本机运行时，插件每次启动都会实时探测它，
-既不内置解释器，也不写死任何路径。各平台的验证层级见[平台支持](#平台支持)。
+当前 **Windows** 版：**1.13.1**，由 tag `v1.13.1` 触发
+[Windows 发布工作流](.github/workflows/release-windows.yml) 自动构建并发布。macOS 由独立的
+`macos-<版本>` 线以独立的 **(macOS)** release 发布
+（`dsh-paper-translator-<版本>-macos.tgz` + `.sha256`），发布前必须通过真实 macOS 工具链 job
+（见 [docs/RELEASES.md](docs/RELEASES.md) 与 [docs/MACOS.md](docs/MACOS.md)）。此版本没有 Linux 构建。
 
 目前通过 GitHub Releases 分发（npm 发布暂不可用）：
 
-1. macOS：从[Releases 页面](https://github.com/page996/ToTranslateDSH/releases)的 **(macOS)** release
-   下载 `dsh-paper-translator-1.12.0-macos.tgz`；Windows 用户继续使用已发布的
-   `dsh-paper-translator-1.12.0-windows.tgz`，该 release 不变。
+1. 从[最新 Release](https://github.com/page996/ToTranslateDSH/releases/latest) 下载
+   `dsh-paper-translator-1.13.1-windows.tgz`。
 2. 作为本地 DSH 包安装，例如：
    ```bash
    dsh plugin --profile <name> add <path-to-tgz>
    ```
    或在 DSH 插件页面使用本地路径安装。
-3. 重载 DSH（或重新打开插件页面），进入插件的**「环境」**页。每次启动都会重新检查 Python、
-   PyMuPDF 与 Chromium 内核浏览器；缺失项可在该页面一键安装，因此从未配置过 Python 开发环境的机器
-   也会被逐步引导完成，而不是在第一次翻译时才失败。
+3. 重载 DSH。
 
 包名仍为 `@page996/dsh-paper-translator`；npm registry 发布暂时停用。
 
@@ -72,9 +72,14 @@ Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验�
   单击选中句子配对（右键菜单不变），双击句子（或开启**自动对齐**后悬停）会把对侧栏滚动到首行同高，
   黄底高亮带限制在本行内，不遮挡相邻行。
   [详情](docs/DETAIL.zh.md#continuous-bilingual-reader)
-- **文档级随笔** — 每个随笔节点都是一个真实的 DSH 会话，带按需的原文访问、多文件附件、可点击的引用
-  标记和回合后的标题刷新。
+- **文档级随笔** — 每个随笔节点都是一个真实的 DSH 会话，带按需的原文访问、多文件附件、持久文件记忆、
+  可点击的引用标记和回合后的标题刷新。
   [详情](docs/DETAIL.zh.md#document-scoped-notes)
+- **持久文件记忆** — 在工作台的随笔面板上传文本、笔记或二进制文件；它们跨回合持久保存，以
+  `[file-memory]` 上下文块注入（预算复用随笔附件预算），可由本节点作用域的
+  `file_memory_list`/`file_memory_read` 工具读取，在关系图节点上显示为 `kind:'file-memory'` 产物，
+  并在创建子节点时自动继承（不复制文件；删除按引用计数；每个随笔根 100 个上限、文本预览 5000 字符）。
+  [详情](docs/DETAIL.zh.md#persistent-file-memory)
 - **文档关系图与证据树** — 宿主权威的随笔关系图（软删除墓碑 + 只追加变更日志），以及全文档共享的
   内容寻址证据树。
   [详情](docs/DETAIL.zh.md#document-graph-and-evidence-tree)
@@ -100,7 +105,7 @@ Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验�
   新的“不限制”默认值。
 - API Key 写入 DSH 凭据服务，不写日志、不回显到浏览器；若某个服务商没有声明的凭据引用，需要先在
   DSH 的模型设置里配置它。
-- 该面板需要插件 **1.12.0**；在旧 Host 上会显示可读的“未启用”降级状态。
+- 该面板随本插件版本提供；在仍运行旧插件构建的 Host 上会显示可读的“未启用”降级状态。
 - 本版本没有连通性测试按钮：配置好的路由会在第一次真实翻译或随笔回合中被使用。完整字段与校验规则见
   [DETAIL → 模型设置与 API Key](docs/DETAIL.zh.md#model-settings-and-api-keys)。
 
@@ -109,27 +114,24 @@ Windows 已完整验证；macOS 等待用户用真实 DSH 验证；Linux 未验�
 | 平台 | 状态 | 证据 |
 |---|---|---|
 | Windows | **已验证** | 在维护者机器上跑通完整链路：DSH host、Python/PyMuPDF 提取、无头 Chrome 输出 PDF。 |
-| macOS | **已验证（1.12.0）** | 真实 DSH Desktop 宿主（arm64）：实时环境检测找到本机 Python 与 Chrome；真实 PyMuPDF 提取 + 无头 Chrome 的 extract → translate → render → PDF 全链路通过；mock 套件与平台断言在同一台机器上通过。 |
+| macOS | **等待用户真实验证** | 平台分支有单元测试，mock 测试在 CI 的 `macos-latest` 上运行；真实 DSH + PyMuPDF + Chrome 等待用户验证。 |
 | Linux | **未验证，暂不列为维护目标** | 本版本未测试，当前不列为维护目标。平台探测代码与 CI 的 `ubuntu-latest` mocked 分支保留，但 CI 只证明分支逻辑，不代表真实运行。 |
 
-### 版本线
-
-Windows 与 macOS 是两条**版本号对齐**、但独立测试与独立发布的版本线：Windows 在 `main`
-（`ci.yml`、tag `v<版本>`、`-windows.tgz`），macOS 在 `macos-<版本>`（`ci-macos.yml`、tag
-`v<版本>-macos`、`-macos.tgz`，发布前必须通过真实 macOS 工具链 job）。规则、CI job 设计与维护流程见
-[docs/RELEASES.md](docs/RELEASES.md)。
-
-插件依赖本机 Python 3.8+（最低版本会被校验并在「环境」页反映；推荐 3.10+）与 Chromium 内核浏览器来
-输出 PDF（没有浏览器时只产出 HTML 与 Markdown）。插件自建虚拟环境中，Windows 的解释器路径是
-`Scripts\python.exe`，macOS/Linux 是 `bin/python`。本机信息没有写进代码：解释器、浏览器和工作区都在
-每次启动时按当前机器探测。探测顺序、常见安装位置与排查见 [docs/PLATFORMS.md](docs/PLATFORMS.md)。
+插件依赖本机 Python 3.8+（推荐 3.10+）与 Chromium 内核浏览器来输出 PDF（没有浏览器时只产出 HTML 与
+Markdown）。插件自建虚拟环境中，Windows 的解释器路径是 `Scripts\python.exe`，macOS/Linux 是
+`bin/python`。所有平台都只允许插件工作区作为源目录：源 PDF 必须解析到工作区内（`workspaceDir` 已设置
+时以它为准，否则使用宿主工作目录），macOS 线同样收紧为仅工作区。探测顺序、常见安装位置与如何提供
+macOS 证据见 [docs/PLATFORMS.md](docs/PLATFORMS.md)。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| [docs/DETAIL.zh.md](docs/DETAIL.zh.md) | 完整参考：功能、架构、HTTP API、配置、数据目录、契约边界与已知限制。 |
+| [docs/DETAIL.zh.md](docs/DETAIL.zh.md) | 完整参考：功能（含持久文件记忆）、架构、HTTP API、配置、数据目录、契约边界与已知限制。 |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | 平台支持矩阵、解释器/浏览器探测、证据层级与排查。 |
+| [docs/RELEASES.md](docs/RELEASES.md) | 版本线、tag/资产不变式、Windows 自动发布与 macOS 发布流程。 |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发环境、分支模型、测试矩阵与评审/验证路径。 |
+| [docs/MACOS.md](docs/MACOS.md) | macOS 配置手册：worktree、本地安装、环境自检、测试与常见问题。 |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | 环境自检、依赖清单、安装目标、镜像源与覆盖项。 |
 | [docs/README.md](docs/README.md) | 随包发布的文档索引。 |
 | [README.md](README.md) | English landing page（英文入口页）。 |

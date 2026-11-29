@@ -17,19 +17,20 @@
 6. [素材库与文档工作区](#素材库与文档工作区)
 7. [连续双语阅读器](#连续双语阅读器)
 8. [文档级随笔](#文档级随笔)
-9. [文档关系图与证据树](#文档关系图与证据树)
-10. [运行时技能坞](#运行时技能坞)
-11. [模型设置与 API Key](#模型设置与-api-key)
-12. [架构](#架构)
-13. [HTTP API 一览](#http-api-一览)
-14. [配置](#配置)
-15. [数据目录结构](#数据目录结构)
-16. [任务产物与可观测性](#任务产物与可观测性)
-17. [契约与边界](#契约与边界)
-18. [引用与上下文标记](#引用与上下文标记)
-19. [平台支持](#平台支持)
-20. [已知限制](#已知限制)
-21. [开发、测试与 CI](#开发测试与-ci)
+9. [文件记忆](#文件记忆)
+10. [文档关系图与证据树](#文档关系图与证据树)
+11. [运行时技能坞](#运行时技能坞)
+12. [模型设置与 API Key](#模型设置与-api-key)
+13. [架构](#架构)
+14. [HTTP API 一览](#http-api-一览)
+15. [配置](#配置)
+16. [数据目录结构](#数据目录结构)
+17. [任务产物与可观测性](#任务产物与可观测性)
+18. [契约与边界](#契约与边界)
+19. [引用与上下文标记](#引用与上下文标记)
+20. [平台支持](#平台支持)
+21. [已知限制](#已知限制)
+22. [开发、测试与 CI](#开发测试与-ci)
 
 <a id="formula-aware-extraction"></a>
 ## 公式感知提取
@@ -155,7 +156,7 @@ HTML。
 会话**支撑（标准 agent preset 加基础工具，另有 9 个 agent 作用域文档工具——2 个图、3 个证据、4 个
 原文工具；工作区沙箱、usage、审批固定为 `never`、官方 resume；会话通过宿主 `state()`/`events()` 历史
 API 被动读取，`inspect()` 仅作旧版兜底）。随笔以 NDJSON 流式输出（`skill-context`、`graph-context`、
-`article-context`、`edge-context`、`attachments-context`、`session`、`accepted`、`turn-start`、
+`article-context`、`edge-context`、`attachments-context`、`file-memory`、`session`、`accepted`、`turn-start`、
 `todo-write`、`request-header`、`text-delta`/`reasoning-delta`、`assistant-final`、
 `tool-call`/`tool-result`、`turn-end`、`citations`、`naming`、`error`、`done`）。
 
@@ -185,7 +186,8 @@ API 被动读取，`inspect()` 仅作旧版兜底）。随笔以 NDJSON 流式�
 
 **多文件输入。** 随笔输入框每个根节点最多上传 20 个文件，通过随笔附件路由写入根会话的
 `attachments/` 目录；下一回合注入 `[attachments-context]` 块（UTF-8 字节预算可配置，默认 `0` =
-全量；正数预算会截断）。用户消息文本永远不会被改写。
+全量；正数预算会截断）。用户消息文本永远不会被改写。逐轮附件与下一节的**持久文件记忆**是两回事：
+附件只作用于当前回合，文件记忆在该节点的每个回合都可用。
 
 **引用标记。** 助手文本会被解析为安全的 DOM：普通 http(s)/Markdown 链接在新标签页打开，
 `[ev:<id>]` 打开证据条目，`[[block:<blockId>]]` 跳转到该块，`[[file:<path>]]` 打开文件预览，
@@ -197,6 +199,67 @@ API 被动读取，`inspect()` 仅作旧版兜底）。随笔以 NDJSON 流式�
 笔记仍可并行）。随笔会话只通过宿主原生的 `workspaceController` 归档/取消归档（可逆，可选
 `stopActivity`，从不硬删除，会话日志保留）；列表与详情带有派生的 `archived:boolean`，驱动关系图的
 “归”徽章。`reader.html` 中旧的按任务随笔界面仍为兼容保留。
+
+<a id="persistent-file-memory"></a>
+## 文件记忆
+
+每个随笔节点在工作台随笔面板（输入框上方）都有一个持久**文件记忆**：在这里上传的文件会在该节点的
+后续每个回合都可用，与只作用于单条消息的逐轮附件不同。面板显示标题与计数（`n / 100`）、多选上传按钮、
+刷新动作、每个条目一个 chip（名称、大小、文本预览、移除）与状态行；点击 chip 打开文本预览（二进制文件
+提示改用文件工具并显示路径）。旧 Host 没有该接口时面板显示可读的“文件记忆接口尚未就绪”，禁用控件，且
+从不阻塞发送。
+
+**存储与边界。** 文件记忆是普通工作区数据，不是第二个后端。在文档工作区内，每个随笔根目录保存索引与
+载荷：
+
+```text
+<doc>/notes/<rootId>/file-memory.json              { version: 1, entries: [...] }
+<doc>/notes/<rootId>/file-memory/<id>-<name>       每个条目一个载荷文件
+```
+
+没有索引的根目录按空处理，仅仅读取随笔不会创建任何文件，因此旧版本文档不受影响。这些文件位于插件
+工作区内，从不复制到工作区外。它们的预览与内容会按本节所述注入随笔回合，也就是说上传的文件会作为随笔
+上下文发送给你选择的模型路由——除此之外不会为它们发出任何网络请求。
+
+**条目与上限。** 条目包含 `id`（`mem-<uuid>`）、显示名 `name`、`bytes`、`mime`、`sha256`、
+`createdAt`/`updatedAt`、可见的随笔 id 与文本 `preview`。每个随笔根最多 **100 个条目**，超出时新条目返回
+HTTP 409 `file-memory/limit`，但同名覆盖仍然允许。单文件上限沿用 `maxUploadBytes`（默认 120 MiB，
+更大上传返回 413）。同一 note 上传同名文件会原地覆盖该条目（id 不变，`overwritten:true`）；不同 note
+可以各自拥有同名条目。名称会被清洗（替换路径分隔符、去掉首尾点与空格、≤120 字符）。文本类文件
+（text MIME 与常见文档/源码扩展名）的预览取文件头 32 KiB 解码后截到 **5000 字符**；PDF、图片与其他
+二进制预览为空，内容从不解析。写入是原子的（temp+rename，对 Windows 临时共享冲突做有限重试），并按
+随笔根串行。
+
+**每回合上下文。** 若某随笔可见至少一个条目，该回合会得到 `[file-memory]` 块，位置在
+`[attachments-context]` 之后、证据/会话块之前，每个可见条目一行
+（`id | name (size, mime) → 宿主绝对路径 | preview: ≤200 字符`）。它的字节预算就是现有的
+`notes.context.attachments` 设置（`0` = 不限制；正数上限截断该块），NDJSON 帧
+`{type:'file-memory', bytes, count, truncated}` 报告注入情况。全文不会自动注入，而是通过下面的作用域
+工具按需读取。
+
+**本节点作用域工具。** 每个随笔会话注册两个只作用于当前 note 的 agent 作用域工具：
+`file_memory_list`（无参数；返回 id/name/bytes/mime/createdAt、≤200 字符预览与宿主路径）与
+`file_memory_read {memoryId}`（文本类：最多 64 KiB 文本；二进制：元数据 + 宿主路径，并提示用文件工具
+读取）。业务错误以结构化结果返回（`memory-not-found`、`missing-memory-id`、`note-not-found`），从不
+抛异常；随笔永远读不到自己不可见的条目。
+
+**子节点继承与引用计数。** 创建子节点时会把父节点的**可见性**赋给新节点——条目的可见 note id 增加
+子节点 id，不复制文件——并在第一次图同步之前完成，因此继承条目立即出现。根节点从空开始。继承幂等，
+且会跳过子节点已拥有的同名条目。移除条目（`DELETE …?memoryId=`）只从当前 note 解除；最后一个引用移除
+时才删除条目与载荷（`deleted:true`），子节点解除时父节点的副本保留（`deleted:false`）。
+
+**图谱数据流。** 节点 workScene 会为每个可见条目追加一个 `{name, bytes, kind:'file-memory'}` 产物；
+`file-memory.json` 索引不是产物，同名工作区文件优先，保证产物名唯一。上传、解除与子节点继承都会刷新
+图节点，因此 `GET …/graph`、图查询与图上下文的“产物”行都会列出记忆名称，子节点也能看到继承来的条目。
+既有 workScene 上限仍然生效（宿主最多 40 个产物 / 4000 名称字符；图存储每个场景最多 20 个产物 /
+32 KiB，超出会裁剪并记日志）。
+
+**HTTP 与 health。** `GET …/notes/<noteId>/file-memory` 列出该 note 可见条目（带 `path`），
+`POST ?name=` 以原始请求体保存（与附件相同的模式），`DELETE ?memoryId=` 解除；note detail 响应也带
+`fileMemory`，而 note 列表保持轻量。`GET /api/health` 发布 `notesApi.fileMemory:true`、
+`notesApi.fileMemoryLimit:100` 与静态的 `fileMemoryApi` 描述（路由、方法、上限、预览长度、上下文块、
+工具、产物 kind、继承方式）。工作台按当前 note 的可见条目计数，而服务端上限按 root 全部条目计算，
+因此 root 已满时可能面板显示不足 100 仍被拒绝。
 
 <a id="document-graph-and-evidence-tree"></a>
 ## 文档关系图与证据树
@@ -289,8 +352,8 @@ provider（或有推理档位无 model）会被拒绝。模型目录不可用时
 写入未知 id 仍能加载（纯归一化不查询目录），但下一次保存会校验。
 
 **本版本限制。** 没有连通性测试（`POST /models/test` 未实现）：配置好的路由会在第一次真实翻译或随笔
-回合中被使用，不可用的路由通过正常的任务/随笔错误路径暴露。该面板需要插件 1.12.0；在旧 Host 上
-（`404`/`405`/`501`）会显示可读的“未启用”状态，且不影响其他标签页。
+回合中被使用，不可用的路由通过正常的任务/随笔错误路径暴露。该面板随本插件版本提供；在仍运行旧插件构建
+的 Host 上（模型 API 返回 `404`/`405`/`501`）会显示可读的“未启用”状态，且不影响其他标签页。
 
 ## 架构
 
@@ -340,6 +403,7 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
           note nodes → real DSH sessions (session/event → NDJSON; transcript from session logs)
           note context → [article-context] + 4 scope-local article_* tools
           note attachments → <doc>/notes/<rootId>/attachments/ + [attachments-context]
+          note file memory → <doc>/notes/<rootId>/file-memory.json + file-memory/ + [file-memory]
           post-turn naming → one-line node title (titleSource summary) + empty parent-edge label
           notes graph UI → assets/graph-console.js in the notes tab; assets/graph-window.html popup
           skill injection → runtime skill store; base every turn / workflow in code mode (full text)
@@ -374,6 +438,9 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
   `lib/note-sessions.js` 为每个节点支撑一个独立的真实 DSH 会话（cwd = 根目录、审批固定 `never`、
   官方 resume）。宿主以规范化 NDJSON 推流，并通过宿主 `state()`/`events()` API 从权威会话日志派生
   对话记录。
+- 随笔文件记忆同样由宿主权威：`lib/file-memory.js` 为每个随笔根保存一份索引与载荷，按 root 串行写入，
+  支撑工作台面板、`[file-memory]` 上下文块、两个作用域工具与 `kind:'file-memory'` 的 workScene
+  产物。继承只给已有条目增加可见 note id，从不复制文件。
 - 运行时技能存储由宿主权威（`lib/skill-store.js`）；随包 `skills/` 是只读首次运行种子。公开证据树
   同样由宿主权威（`lib/evidence.js`）。
 - 文档关系图由宿主权威（`lib/graph.js`）：墓碑、审计先于保存、幂等补齐、内容寻址快照与 GC，以及
@@ -388,14 +455,14 @@ loopback 回退认证；跨站请求返回 403，缺少认证返回 401。`[ev:]
 
 | 领域 | 端点 |
 |---|---|
-| health | `GET /api/health` —— `version`（插件版本，当前 `1.12.0`）、`codegen`（宿主持久化重载探针，当前 `v1.22.0-unlimited-budgets-auto-align`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
+| health | `GET /api/health` —— `version`（插件版本，当前 `1.13.1`）、`codegen`（宿主持久化重载探针，当前 `v1.24.0-file-memory-100`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`fileMemory`、`fileMemoryLimit:100`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`fileMemoryApi`（路由/方法/上限/预览/上下文块/工具/产物 kind/继承方式）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
 | 模型设置 | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`；`PUT /api/models` body `{translation?,notes?}` → 同样的报告 + `changed`（400 带 `errors[]`）；`POST /api/models/reset`；`POST /api/models/api-key` body `{provider,apiKey}`；`DELETE /api/models/api-key?provider=` —— 见[模型设置与 API Key](#模型设置与-api-key) |
 | 技能（运行时存储） | `GET/POST /api/skills`；`GET/PATCH/DELETE /api/skills/<id>`；`POST /api/skills/preview`（`{mode, skill?, skills?}`，与真实注入相同的上下文构建器；全文、`budget.maxChars:0` = 无上限）；`POST /api/skills/restore` |
 | 输入 | `GET /api/pdfs`；`POST /api/upload?name=` |
 | 任务 | `GET/POST /api/jobs`；`GET /api/jobs/<id>`；`POST /api/jobs/<id>/cancel`；`DELETE /api/jobs/<id>`（仅已结束任务；排队/运行中 → 409 需先取消；删除记录与任务目录，保留文档工作区产物）。`POST /api/jobs` 接受工作区相对 `path` **或**素材库 `docId`（docId 优先），以及 `targetLang`、`maxTerms`（0 = 模型决定）、`translateReferences` 与按任务的 `equationRepair`/`qaMode`/`reasoningEffort`/`inlineReasoningEffort` 覆盖；同文档/同来源重复 → 409 `existingJobId` |
 | 阅读数据 | `GET /api/jobs/<id>/reader`（**ReaderModelV2**，`version:2`；旧任务惰性构建/持久化对齐 v2；未知任务 404，无提取/无译文 409；纯数据、无 HTML）；`GET /api/jobs/<id>/alignment` |
 | 对照（旧版） | `GET /api/jobs/<id>/compare-model`（v3 / `rowLevel:"sentence"`，为兼容保留）；`GET /api/jobs/<id>/alignment-v2`（v2，生成器 `compare-v2.4`） |
-| 文档随笔（真实会话） | `GET/POST /api/library/documents/<docId>/notes`（`includeDeleted=0\|1`）；`GET …/notes/<noteId>`（列表 + 详情；详情还带 `attachments` 与附加的 `edgeInjection` 元数据；每条记录都带派生的 `archived:boolean`）；`POST …/notes/<noteId>/messages`（body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`；NDJSON；并发回合 → 409 JSON；mode/技能非法 → 400；墓碑化随笔 → 409 `note/deleted`；配置的回合超时（模型页，`0` = 无超时）先发 `error` 帧再取消）；`POST …/notes/<noteId>/stop`；`GET/POST/DELETE …/notes/<noteId>/attachments`（`POST ?name=<urlencoded>` 原始字节 ≤ `maxUploadBytes`，每根节点 ≤20 个 → 409 `note/attachment-limit`）；`GET …/notes/<noteId>/session`（`archived:true\|false\|null`）；归档/取消归档通过宿主原生 workspace controller |
+| 文档随笔（真实会话） | `GET/POST /api/library/documents/<docId>/notes`（`includeDeleted=0\|1`）；`GET …/notes/<noteId>`（列表 + 详情；详情还带 `attachments`、`fileMemory` 与附加的 `edgeInjection` 元数据；每条记录都带派生的 `archived:boolean`）；`POST …/notes/<noteId>/messages`（body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`；NDJSON；并发回合 → 409 JSON；mode/技能非法 → 400；墓碑化随笔 → 409 `note/deleted`；配置的回合超时（模型页，`0` = 无超时）先发 `error` 帧再取消）；`POST …/notes/<noteId>/stop`；`GET/POST/DELETE …/notes/<noteId>/attachments`（`POST ?name=<urlencoded>` 原始字节 ≤ `maxUploadBytes`，每根节点 ≤20 个 → 409 `note/attachment-limit`）；`GET/POST/DELETE …/notes/<noteId>/file-memory`（`GET` 返回带 `path` 的可见条目；`POST ?name=<urlencoded>` 原始字节 ≤ `maxUploadBytes`，每 root ≤100 条 → 409 `file-memory/limit`，同名原地覆盖；`DELETE ?memoryId=` 解除，最后一个引用移除时删除载荷；每次成功变更都会刷新图节点）；`GET …/notes/<noteId>/session`（`archived:true\|false\|null`）；归档/取消归档通过宿主原生 workspace controller |
 | 文档原文（只读） | `GET /api/library/documents/<docId>/article`（大纲 + `apiVersion:1`；未翻译 → `article:null` + `reason:'article-not-ready'`）；`GET …/article/outline`；`GET …/article/segment?noteId=`（本节点的种子解析切片 + 实际注入的 `[article-context]`；`noteId` 必填 → 400）。只读，从不返回整块正文 |
 | 文档关系图（宿主权威） | `GET …/graph`（幂等补齐 + 摘要）；`GET …/graph/nodes/<noteId>?includeDeleted=0\|1`（默认墓碑 404；`context` 是父链，仅在设置正数图预算时按字节上限截断）；`GET …/graph/edges/<edgeId>`（默认 removed/dangling 404；含 `label`）；`GET …/graph/audit?limit=&before=&nodeId=`；`POST …/graph/auto-label`（`{edgeId}` → 一次有界模型调用，失败保留空标签）；`POST …/graph/patches` 与 `POST …/graph`（符合 schema 的 GraphPatch：`setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`；墓碑语义、审计先于保存、响应含 `auditId`/`auditIds`） |
 | 文档证据树（宿主权威） | `GET/POST …/evidence`（摘要 / 添加 text·path·base64；内容寻址且幂等）；`GET …/evidence/<evidenceId>`（条目 + blob utf8/base64）；`GET …/evidence/query?id=&query=&tags=&kind=&noteId=`；`POST …/evidence/links`；`GET …/evidence/export` |
@@ -442,7 +509,9 @@ bundle patch 只插入一行；在 profile patch 里编辑 `config` 即可调整
 ```
 
 `workspaceDir` 是 PDF、任务产物与素材库所在位置。它是可选的：为空时插件使用会话工作目录；需要把数据
-放在别处的 profile 在自己的 `cordis.patch.yml` 中固定这一个值（bundle 本身不含任何本机路径）。
+放在别处的 profile 在自己的 `cordis.patch.yml` 中固定这一个值（bundle 本身不含任何本机路径）。它解析出
+的目录是**唯一**源根：`POST /api/jobs` 把 `path`（绝对或相对）解析到工作区，并拒绝工作区外的路径，因此
+源 PDF 始终是工作区文件。`workspaceDir` 为空只改变工作区如何被探测，不改变可读取的范围。
 
 环境相关键全部可选且默认为空——由宿主按机器探测（见 [ENVIRONMENT.md](ENVIRONMENT.md)）：
 
@@ -493,7 +562,8 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
 - **素材库**：`<workspace>/.dsh-paper-translator/library/`（`library.json` + `files/` 上传文件）。
 - **文档工作区**：`<docsRoot>/<docId>/`（默认 docsRoot
   `<workspace>/.dsh-paper-translator/library/docs`）：`source/`、`work/`、`output/`（从已完成任务
-  聚合的完整产物）、`notes/<rootId>/`（`root.json` + `nodes/*.json` + `attachments/`）、`graph/`
+  聚合的完整产物）、`notes/<rootId>/`（`root.json` + `nodes/*.json` + `attachments/`，以及持久文件
+  记忆的 `file-memory.json` + `file-memory/<id>-<name>`）、`graph/`
   （`graph.json` + `.bak` + `snapshots/<sha256>.json` + `audit.jsonl`）、`evidence/`（`tree.json` +
   `.bak` + 内容寻址的 `blobs/<sha256>`）。
 - **随笔会话**：每个随笔节点的对话保存在宿主会话日志（`~/.dsh/sessions/…`，权威对话记录，通过宿主
@@ -588,6 +658,14 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
   个文件，每个 ≤ `maxUploadBytes`），通过随笔附件路由暴露，并以 `[attachments-context]` 块注入（默认
   `0` = 不限制，设置正数预算后按预算截断）；
   用户消息文本从不被改写。它们是普通工作区文件，由随笔 agent 自己的文件工具读取，不是第二个存储后端。
+- **文件记忆留在随笔根目录与工作区内** —— 上传的记忆载荷写入 `<doc>/notes/<rootId>/file-memory/`，
+  索引原子写为 `<rootId>/file-memory.json`（名称清洗并限长，每 root ≤100 条、每条 ≤ `maxUploadBytes`、
+  文本预览 ≤5000 字符、二进制从不解析），通过 `file-memory` 路由暴露，并以 `[file-memory]` 块注入
+  （预算复用现有随笔附件预算，`0` = 不限制）。子节点继承可见性而非副本；移除只从单个 note 解除，最后
+  一个引用才删除载荷。文件是工作区数据，注入的预览/内容会作为随笔回合的一部分发送给配置的模型路由。
+- **工作区是唯一源根** —— `resolveSourcePath` 只接受解析后位于配置工作区内（`workspaceDir`，否则宿主
+  工作目录）的绝对或相对路径，要求是 `.pdf` 且不超过 `maxUploadBytes`，其余一律拒绝。任何平台都不再有
+  会话工作目录回退；macOS 线同样执行这一规则。
 - **文档关系图由宿主权威** —— 只有宿主写 `<doc>/graph/`；随笔 agent 通过 agent 作用域的
   `graph_patch`/`graph_query` 工具或 HTTP patch 路由提交符合 schema 的 GraphPatch，两者共享同一条
   校验/应用路径。agent 只能修改自己的子树（403 `graph/forbidden`）；HTTP patch 是文档级用户路径。
@@ -635,7 +713,7 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
 | `[[block:<blockId>]]` | 把双语阅读器跳转到该块（`PTCompare.focusBlock`）；需要已翻译的文档。 |
 | `[[file:<path>]]` | 打开文档工作区文件预览；工作区外路径回退为复制路径提示。 |
 | `[[note:<noteId>]]` | 把工作台切换到该随笔。 |
-| `[skill-context]`、`[graph-context]`、`[edge-context]`、`[article-context]`、`[attachments-context]`、`[evidence-context]` | 注入随笔回合的上下文块（字节预算可配置，默认 `0` = 不限制）；它们以 NDJSON 帧报告（`[evidence-context]` 除外，它是注入前缀的一部分），并从可见用户气泡中剥离。 |
+| `[skill-context]`、`[graph-context]`、`[edge-context]`、`[article-context]`、`[attachments-context]`、`[file-memory]`、`[evidence-context]` | 注入随笔回合的上下文块（字节预算可配置，默认 `0` = 不限制）；它们以 NDJSON 帧报告（`[evidence-context]` 除外，它是注入前缀的一部分），并从可见用户气泡中剥离。`[file-memory]` 位于 `[attachments-context]` 之后。 |
 | `引用:`、`句对:`、`页:`、`文本:` | `[edge-context]` 块内的行（种子/边载荷、句对、页码与文本）。 |
 | `关系:`、`边传递:`、`已删除父节点:` | `[graph-context]` 父链内的行（关系标签、500 字符边增量、墓碑化祖先）。 |
 | `[公式]` | 公式片段水合失败时替代裸 LaTeX 显示的阅读器徽章。 |
@@ -648,7 +726,8 @@ Word/Office 预览在周围组合提供 Harness `officeToPdf` 服务时使用该
 **macOS** 的平台分支有单元测试，mock 测试会在 GitHub Actions 的 `macos-latest` 上运行，但真实
 DSH + PyMuPDF + Chrome 运行**等待用户验证**；**Linux** 未验证且当前**不列为维护目标**——平台探测
 代码保留，CI 的 `ubuntu-latest` mocked 分支仍会运行，但 CI 只证明分支逻辑，不代表真实运行；文档不
-声明 Linux 支持。完整矩阵、探测顺序、常见安装位置、排查方式与如何提交 macOS 证据见
+声明 Linux 支持。所有平台都只接受插件工作区内的源 PDF；macOS 线执行相同的“仅工作区”规则（早先的会话
+工作目录源根已移除）。完整矩阵、探测顺序、常见安装位置、排查方式与如何提交 macOS 证据见
 [PLATFORMS.md](PLATFORMS.md)。
 
 ## 已知限制
@@ -693,6 +772,12 @@ DSH + PyMuPDF + Chrome 运行**等待用户验证**；**Linux** 未验证且当�
 - **随笔附件**：每根节点 ≤20 个文件、每文件 ≤ `maxUploadBytes`；每次请求上传一个文件（原始 body +
   `?name=`），名称会清洗且同名覆盖。列表/URL 复用只读文档文件内容路由，因此磁盘上已删除的文件会从列表
   消失。随笔没有附件时 `[attachments-context]` 块完全省略。
+- **文件记忆**：每个随笔 root ≤100 条（服务端按 root 全部条目计数，工作台按当前 note 可见条目计数，因此
+  root 已满时可能面板显示不足 100 仍被拒绝）、每文件 ≤ `maxUploadBytes`，且只有文本类文件有 5000 字符
+  预览——PDF/图片/二进制预览为空且从不解析。本版本没有独立的文件记忆内容下载路由：工作台只打开文本预览
+  或显示带路径的二进制提示，完整内容通过随笔 agent 的文件工具或 `file_memory_read` 读取。继承条目共享
+  （非复制），删除只解除单个 note，最后一个引用才删除载荷；关系图把名称显示为 `kind:'file-memory'` 的
+  workScene 产物（受既有产物上限裁剪），记忆变化不跨窗口广播。没有索引的旧随笔 root 按空处理。
 - **自动命名与边标签是尽力而为**：成功回合后宿主最多发起两次有界模型调用（节点标题、空的父边标签），
   超时很短；失败时回退为确定性的一行标题/标签，绝不阻塞回合或 `done`。`titleSource:'manual'` 标题永不
   覆盖，未变化的标题报告 `unchanged`，空边标签在标签调用失败时可能保持为空。
@@ -767,10 +852,10 @@ DSH + PyMuPDF + Chrome 运行**等待用户验证**；**Linux** 未验证且当�
 
 ## 开发、测试与 CI
 
-仓库结构：`index.js` + `lib/`（宿主：任务、素材库、阅读模型、随笔、关系图、证据、技能、原文访问、命名、
-模型设置）、`client.js`（控制台）、`assets/`（工作台、阅读器、图控制台/窗口、共享渲染器）、`python/`
-（PyMuPDF 提取 + 渲染器）、`tools/`（mocked 离线测试与 CI 辅助）、`.github/workflows/`（CI + 发布）、
-`docs/`（环境、平台与本文档）。
+仓库结构：`index.js` + `lib/`（宿主：任务、素材库、阅读模型、随笔、关系图、证据、原文访问、文件记忆、
+技能、命名、模型设置）、`client.js`（控制台）、`assets/`（工作台、阅读器、图控制台/窗口、共享渲染器）、
+`python/`（PyMuPDF 提取 + 渲染器）、`tools/`（mocked 离线测试与 CI 辅助）、`.github/workflows/`
+（CI、Windows 自动发布与暂停的 npm 发布）、`docs/`（环境、平台与本文档）。
 
 ```bash
 npm test                # = node tools/run-tests.mjs（mocked 离线套件）
@@ -791,34 +876,34 @@ npm run ci              # 以上全部
   模型调用。平台相关行为由 `tools/test_platform.mjs` 覆盖（venv 路径、解释器/浏览器候选、
   `resolvePython`/`resolveChrome` 顺序、无头 Chrome argv、工作区路径规则），模型配置由
   `tools/test_model_settings.mjs` 覆盖，模型面板由 `tools/test_models_ui.mjs` 覆盖，阅读器自动对齐/
-  高亮契约由 `tools/test_reader_align.mjs` 覆盖（静态源码检查 + DOM shim 行为测试）。
-- CI（`.github/workflows/ci.yml`）负责 Windows 版本线，在每次 push/PR 运行两个 job：`verify` 在 ubuntu-latest 上跑
+  高亮契约由 `tools/test_reader_align.mjs` 覆盖（静态源码检查 + DOM shim 行为测试）。持久文件记忆在存储
+  层由 `tools/test_file_memory.mjs` 覆盖（同名覆盖、100 条上限、预览、继承、引用计数解除、路径逃逸、
+  原子与并发写入、旧数据空读），真实随笔路由/工具/图产物由 `tools/test_host.mjs` 覆盖，随笔面板 UI 由
+  `tools/test_workbench_memory.mjs` 覆盖（静态 + DOM shim 行为）。
+- CI（`.github/workflows/ci.yml`）在每次 push/PR 运行两个 job：`verify` 在 ubuntu-latest 上跑
   Node 20 / 22 / 24 矩阵（workflow-YAML lint、对所有已跟踪 `.js`/`.mjs` 执行 `node --check`、
   `python -m py_compile`、严格模式 mocked 套件、仓库卫生门禁与 npm tarball 审计）；`cross-platform`
   在 `ubuntu-latest` / `macos-latest` / `windows-latest` 上跑 Node 22 + Python 3.12（同样的静态
   检查、`tools/test_platform.mjs`、严格 mocked 套件与卫生门禁）。`cross-platform` job 只证明平台分支
   与 mocked 套件——它不启动 DSH，也不运行 PyMuPDF 或 Chrome。
-- 本线 Release（`.github/workflows/release-macos.yml`）在 `v*-macos` tag 上运行（手动 dispatch 需指定已存在的 tag）：
-  先在 `macos-latest` 上跑真实 macOS 工具链（`tools/ci/check-macos-toolchain.mjs`：环境探测 → 合成论文
-  提取 → 渲染器 → 与交付 PDF 完全相同的无头 Chrome 参数），通过后再校验 tag 等于
-  `v` + `package.json` 版本 + `-macos`，运行 workflow 校验、`node --check`、`python -m py_compile`、
-  严格 mocked 套件、卫生门禁与 tarball 审计，然后构建
-  `dsh-paper-translator-<版本>-macos.tgz` 及其 SHA-256，并把两者上传到该 tag 的独立 **(macOS)**
-  Release。release tag 必须是 `v` + 版本 + `-macos`，因此同一版本的 Windows release 不会被改动。
-- 发布（`.github/workflows/publish.yml`）在 `v*` tag 上运行（手动 dispatch 也会跑检查，只有 `publish`
-  输入字面为 `publish` 时才发布）：它校验 tag 等于 `v` + `package.json` 版本，运行同样的
-  测试/卫生/pack 检查，然后用 `npm publish --provenance --access public` 发布。缺少 `NPM_TOKEN`
-  密钥时会打印跳过提示并仍然成功；添加密钥后重跑即可发布。
-- **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用；发布资产按“验证平台”标注：
-  版本 **1.12.0** 已有 **Windows** 版（`dsh-paper-translator-1.12.0-windows.tgz`，
-  *dsh-paper-translator 1.12.0 (Windows)*），该 release 保持不变。本 macOS 适配版保持**同一版本号**，
-  以独立的 **(macOS)** release 发布（`dsh-paper-translator-1.12.0-macos.tgz`，
-  *dsh-paper-translator 1.12.0 (macOS)*）。代码本身是纯 JavaScript 加 Python 脚本、无本地二进制；
-  差异只在本机运行时，插件每次启动都会实时探测。macOS 线的 CI（`.github/workflows/ci-macos.yml`）在 `macos-*` 推送时运行并额外包含真实 `macos-toolchain` job；发布流程（`.github/workflows/release-macos.yml`）在
-  `v*-macos` tag 上运行：校验 tag 为 `v` + `package.json` 版本 + `-macos`、跑 workflow/测试/卫生/pack
-  检查、构建 macOS tarball 并上传到它自己的 release；`publish.yml` 仍是（暂停的）npm 发布路径。
-  tarball 作为本地 DSH 包安装（`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的本地路径
-  安装），然后重载 DSH。本版本不提供 Linux 构建：Linux 未验证且不是维护目标。
+- 发布（`.github/workflows/publish.yml`）在 `v*` tag 上运行，但排除 `v*-macos`（macOS 线有自己
+  的发布工作流；手动 dispatch 也会跑检查，只有 `publish` 输入字面为 `publish` 时才发布）：它校验
+  tag 等于 `v` + `package.json` 版本，运行同样的测试/卫生/pack 检查，然后用
+  `npm publish --provenance --access public` 发布。缺少 `NPM_TOKEN` 密钥时会打印跳过提示并仍然成功；
+  添加密钥后重跑即可发布。
+- **Windows 发布已自动化。** `.github/workflows/release-windows.yml` 监听 `v*` tag（排除
+  `v*-macos`）以及带已存在 tag 的手动 `workflow_dispatch`：两个 job 都 checkout 该 tag，校验 tag 等于
+  `v` + `package.json` 版本，在 Windows 上跑 workflow lint、`node --check`/`py_compile`、严格 mocked
+  套件与卫生门禁，然后在 Ubuntu 上构建 `dsh-paper-translator-<版本>-windows.tgz` + `.sha256` 并创建或
+  更新 `(Windows)` release（`gh release create --verify-tag`；已有 release 只用 `--clobber` 替换资产
+  并纠正规范标题，历史 notes 保留）。资产始终由 tag 指向的提交构建，绝不用分支 HEAD。见
+  [RELEASES.md](RELEASES.md)。
+- **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用，因此每个 release 页面附带按平台命名的
+  可下载 tarball（例如 *dsh-paper-translator 1.13.1 (Windows)* 下的
+  `dsh-paper-translator-1.13.1-windows.tgz`）。release 标题和资产名都会注明平台；macOS 线在适配同一
+  版本后以独立 `(macOS)` release 发布 `dsh-paper-translator-<版本>-macos.tgz`，本版本不提供 Linux
+  构建。tarball 作为本地 DSH 包安装（`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的
+  本地路径安装），然后重载 DSH。
 - `assets/reader-sample.json` 是**完全合成的演示样本**（两页虚构论文），供 `reader.html?mock=1`
   使用；不含任何真实出版物材料。仓库不包含用户论文、任务或随笔。
 - `tools/ci/check-repo-hygiene.mjs` 扫描已跟踪文件中的真实论文/任务痕迹、绝对本机路径与凭据；

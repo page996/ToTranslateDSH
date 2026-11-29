@@ -4,44 +4,43 @@ English | [简体中文](README.zh-CN.md)
 
 Paper PDF translation, material library and bilingual reading workbench for DeepSeek Harness:
 formula-aware extraction, web-verified terminology, LaTeX-typeset PDF/HTML/Markdown,
-document-scoped notes with a host-authoritative graph and evidence tree.
+document-scoped notes with a host-authoritative graph, a persistent per-note file memory and an
+evidence tree.
 
 Configure the translation and note-assistant models, reasoning tier, batching/concurrency, context
 budgets (unlimited by default) and provider API keys in the plugin's Models tab; translation and note
 turns send the paper text you provide to the selected model route.
 
-Paper files, notes and outputs stay in the plugin workspace, and external network access is
-limited to terminology web search and user-requested paper downloads. Windows is verified
-end-to-end; macOS awaits real-DSH user verification; Linux is unverified and currently not a
-maintained target (platform code paths are unit-tested and the mocked suite runs in CI, which proves
-branches only); scanned/image-only PDFs need OCR and are not supported.
+Paper files, notes and outputs stay in the plugin workspace, and the source PDF must be inside that
+workspace: a path outside the resolved workspace is rejected on every platform (the macOS line uses
+the same rule; the former Session-working-directory fallback is gone). Files uploaded as note file
+memory are stored in the workspace too; their text previews and content are injected into note turns
+as context and therefore sent to the model route you configured. External network access is limited
+to terminology web search and user-requested paper downloads. Windows is verified end-to-end; macOS
+awaits real-DSH user verification; Linux is unverified and currently not a maintained target
+(platform code paths are unit-tested and the mocked suite runs in CI, which proves branches only);
+scanned/image-only PDFs need OCR and are not supported.
 
 Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requires DSH >= 0.2.2-rc.5.
 
 ## Install
 
-Current release: **1.12.0**. The code is platform-neutral plain JavaScript plus the Python scripts
-it spawns, but the published assets are labelled by the platform they were validated on: the
-already-published **Windows** release (`dsh-paper-translator-1.12.0-windows.tgz`) is unchanged, and
-this macOS adaptation ships the **same version number** as a separate `(macOS)` release
-(`dsh-paper-translator-1.12.0-macos.tgz`). What is platform-specific is the local runtime, and the
-plugin detects it on every start instead of bundling or hardcoding it. See
-[Platforms](#platforms) for the evidence level of each platform.
+Current **Windows** release: **1.13.1**, built and published automatically from tag `v1.13.1` by
+the [Windows release workflow](.github/workflows/release-windows.yml). macOS is released separately
+from the `macos-<version>` line as its own `(macOS)` release (`dsh-paper-translator-<version>-macos.tgz`
++ `.sha256`), built and gated by the real macOS toolchain job (see [docs/RELEASES.md](docs/RELEASES.md)
+and [docs/MACOS.md](docs/MACOS.md)). There is no Linux build for this version.
 
 Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-1. macOS: download `dsh-paper-translator-1.12.0-macos.tgz` from the **(macOS)** release on the
-   [releases page](https://github.com/page996/ToTranslateDSH/releases). Windows: the existing
-   `dsh-paper-translator-1.12.0-windows.tgz` from its own release is unchanged.
+1. Download `dsh-paper-translator-1.13.1-windows.tgz` from the
+   [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
 2. Install it as a local DSH package, for example:
    ```bash
    dsh plugin --profile <name> add <path-to-tgz>
    ```
    or use the local-path install in the DSH Plugins page.
-3. Reload DSH (or reopen the plugin page) and open the plugin's **Environment** tab. Every start
-   re-checks Python, PyMuPDF and the Chromium-family browser; missing items are installed from that
-   panel with one click, so a machine that never had a Python development setup is walked through it
-   instead of failing at the first translation.
+3. Reload DSH.
 
 The package is named `@page996/dsh-paper-translator`; npm registry publishing is paused for now.
 
@@ -86,8 +85,16 @@ The package is named `@page996/dsh-paper-translator`; npm registry publishing is
   text line instead of covering the neighbouring lines.
   [Details](docs/DETAIL.md#continuous-bilingual-reader)
 - **Document-scoped notes** — every note node is a real DSH session with on-demand article access,
-  multi-file attachments, clickable reference chips and post-turn title refresh.
+  multi-file attachments, persistent file memory, clickable reference chips and post-turn title
+  refresh.
   [Details](docs/DETAIL.md#document-scoped-notes)
+- **Persistent file memory** — upload text files, notes or binaries to a note node in the workbench;
+  they survive every turn, are injected as a `[file-memory]` context block (budget: the note
+  attachments budget), are readable by the scope-local `file_memory_list`/`file_memory_read` tools,
+  appear as `kind:'file-memory'` artifacts on the graph node, and are inherited by child notes at
+  creation without copying files (reference-counted on delete; 100 entries per note root, 5000-char
+  text preview).
+  [Details](docs/DETAIL.md#persistent-file-memory)
 - **Document graph and evidence tree** — a host-authoritative note graph with tombstones and an
   append-only mutation journal, plus a content-addressed evidence tree shared by all notes.
   [Details](docs/DETAIL.md#document-graph-and-evidence-tree)
@@ -118,7 +125,8 @@ model, reasoning tier, four context budgets and turn timeout), plus provider **A
   the new unlimited defaults.
 - API keys are written to the DSH credential store, never logged and never returned to the browser;
   a provider without a declared credential reference must be configured in the DSH Models settings.
-- The panel requires plugin **1.12.0**; on an older Host it shows a graceful “not enabled” state.
+- The panel is part of this plugin release; on a Host still running an older plugin build it shows a
+  graceful “not enabled” state.
 - This release has no connectivity test button: the configured route is exercised by the first real
   translation or note turn. Full field list and validation rules:
   [DETAIL → Model settings and API keys](docs/DETAIL.md#model-settings-and-api-keys).
@@ -128,30 +136,26 @@ model, reasoning tier, four context budgets and turn timeout), plus provider **A
 | Platform | Status | Evidence |
 |---|---|---|
 | Windows | **Verified** | Full pipeline on the maintainer machine: DSH host, Python/PyMuPDF extraction, headless-Chrome PDF. |
-| macOS | **Verified (1.12.0)** | Real DSH Desktop host (arm64): live environment check found the local Python and Chrome, the full extract → translate → render → PDF pipeline passed with a real PyMuPDF extraction and a headless-Chrome PDF, and the mocked suite plus platform assertions pass on the same machine. |
+| macOS | **Pending real verification** | Platform code paths are unit-tested and the mocked suite runs on `macos-latest` in CI; a real DSH + PyMuPDF + Chrome run awaits user verification. |
 | Linux | **Unverified, not maintained** | Not tested in this release and currently not a maintenance target. The platform detection code and the mocked `ubuntu-latest` CI branch are retained, but CI proves branches only, not a real run. |
 
-### Release lines
-
-Windows and macOS are two version-aligned release lines that are tested and published independently:
-Windows on `main` (`ci.yml`, tag `v<version>`, `-windows.tgz`) and macOS on `macos-<version>`
-(`ci-macos.yml`, tag `v<version>-macos`, `-macos.tgz`, gated by a real macOS toolchain job). Rules,
-CI job layout and the maintenance playbook live in [docs/RELEASES.md](docs/RELEASES.md).
-
-The plugin runs on a local Python 3.8+ interpreter (the floor is enforced and reported in the
-Environment panel; 3.10+ recommended) and a Chromium-family browser for PDF output (without a browser
-only HTML and Markdown are produced). The private virtual environment uses `Scripts\python.exe` on
-Windows and `bin/python` on macOS/Linux. Nothing about the machine is compiled in: the interpreter,
-the browser and the workspace are discovered per host and per start. See
-[docs/PLATFORMS.md](docs/PLATFORMS.md) for discovery order, common install locations and
-troubleshooting.
+The plugin runs on local Python 3.8+ (3.10+ recommended) and a Chromium-family browser for PDF
+output (without a browser only HTML and Markdown are produced). The private virtual environment uses
+`Scripts\python.exe` on Windows and `bin/python` on macOS/Linux. The plugin workspace is the only
+source root on every platform: a source PDF must resolve inside it (`workspaceDir` when set,
+otherwise the Host working directory), and the macOS line carries the same workspace-only rule. See
+[docs/PLATFORMS.md](docs/PLATFORMS.md) for discovery order, common install locations and how to
+report macOS evidence.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/DETAIL.md](docs/DETAIL.md) | Full reference: capabilities, architecture, HTTP API, configuration, data layout, contracts, limitations. |
+| [docs/DETAIL.md](docs/DETAIL.md) | Full reference: capabilities (including persistent file memory), architecture, HTTP API, configuration, data layout, contracts, limitations. |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | Platform support matrix, interpreter/browser discovery, evidence layers, troubleshooting. |
+| [docs/RELEASES.md](docs/RELEASES.md) | Release lines, tag/asset invariants, the automated Windows release and the macOS release routine. |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Development environments, branch model, test matrix and the review/verification path. |
+| [docs/MACOS.md](docs/MACOS.md) | macOS setup manual: worktree, local install, environment self-check, tests and troubleshooting. |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Environment self-check, dependency list, install target, mirrors and overrides. |
 | [docs/README.md](docs/README.md) | Packaged documentation index. |
 | [README.zh-CN.md](README.zh-CN.md) | 简体中文入口页（Simplified Chinese landing page）。 |
