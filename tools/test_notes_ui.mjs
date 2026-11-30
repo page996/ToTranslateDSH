@@ -243,7 +243,7 @@ const compareJs = await read('assets/compare.js');
 {
   const versions = [...html.matchAll(/\?v=([A-Za-z0-9._-]+)/g)].map((match) => match[1]);
   assert.ok(versions.length >= 14, `expected every asset to be versioned, saw ${versions.length}`);
-  assert.deepEqual([...new Set(versions)], ['20261130-pt20'], 'asset version must be unified');
+  assert.deepEqual([...new Set(versions)], ['20261201-pt21'], 'asset version must be unified');
   assert.ok(!html.includes('20261115-pt12'), 'the old asset version must be gone');
 }
 

@@ -4,7 +4,7 @@
 
 This page describes how work on this plugin is organised: the two development environments, the
 branch model, where a change belongs, the test matrix, the review and verification path, commit
-messages, and the data/docs rules. The current release is **1.14.0**; the release side is in
+messages, and the data/docs rules. The current release is **1.14.1**; the release side is in
 [RELEASES.md](RELEASES.md).
 
 ## Repository layout

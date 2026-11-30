@@ -2820,8 +2820,15 @@
       inspector.hidden = false;
       clearNode(inspectorInner);
       if (state.selection.type === 'node') {
-        renderNodeInspector(state.selection.id);
-        ensureNodeDetail(state.selection.id);
+        var selectedNodeId = state.selection.id;
+        renderNodeInspector(selectedNodeId);
+        // renderNodeInspector() closes the inspector when the node is no longer
+        // visible (stale selection or a delayed refresh). Only fetch the detail
+        // while that very selection is still active, otherwise
+        // state.selection is null and reading .id would throw (PT-20.1).
+        if (state.selection && state.selection.type === 'node' && state.selection.id === selectedNodeId) {
+          ensureNodeDetail(selectedNodeId);
+        }
       } else {
         renderEdgeInspector(state.selection.id);
       }
@@ -4219,9 +4226,15 @@
       rebuildVisible();
       renderRootFilter();
       renderGraph();
-      renderInspector();
+      // PT-20.1: a refresh can remove the selected node (e.g. the node was just
+      // deleted and "show deleted" is off). Close the stale inspector BEFORE it
+      // is rendered: renderNodeInspector() would close the selection itself, and
+      // the following ensureNodeDetail(state.selection.id) then threw
+      // "Cannot read properties of null (reading 'id')" (shown to the user as
+      // the "图加载失败" toast after every delete of a selected node).
       if (state.selection && state.selection.type === 'node' && !state.byId[state.selection.id]) closeInspector();
       if (state.selection && state.selection.type === 'edge' && !state.edgeById[state.selection.id] && !state.edgeExtras[state.selection.id]) closeInspector();
+      renderInspector();
       if (state.pendingFocus) {
         var pending = state.pendingFocus;
         state.pendingFocus = '';

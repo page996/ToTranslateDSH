@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>论文工作台</title>
-  <link rel="stylesheet" href="./workbench.css?v=20261130-pt20">
-  <link rel="stylesheet" href="./workbench-notes.css?v=20261130-pt20">
-  <link rel="stylesheet" href="./compare.css?v=20261130-pt20">
-  <link rel="stylesheet" href="./skill-picker.css?v=20261130-pt20">
-  <link rel="stylesheet" href="./graph-view.css?v=20261130-pt20">
-  <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css?v=20261130-pt20">
-  <link rel="stylesheet" href="./doc-reader.css?v=20261130-pt20">
+  <link rel="stylesheet" href="./workbench.css?v=20261201-pt21">
+  <link rel="stylesheet" href="./workbench-notes.css?v=20261201-pt21">
+  <link rel="stylesheet" href="./compare.css?v=20261201-pt21">
+  <link rel="stylesheet" href="./skill-picker.css?v=20261201-pt21">
+  <link rel="stylesheet" href="./graph-view.css?v=20261201-pt21">
+  <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css?v=20261201-pt21">
+  <link rel="stylesheet" href="./doc-reader.css?v=20261201-pt21">
 </head>
 <body>
   <div id="app">
@@ -276,21 +276,21 @@
     <span id="wb-capture-text" class="wb-capture-text"></span>
     <button id="wb-capture-cancel" type="button" class="pane-btn">取消</button>
   </div>
-  <script src="/paper-translator/assets/katex/katex.min.js?v=20261130-pt20"></script>
+  <script src="/paper-translator/assets/katex/katex.min.js?v=20261201-pt21"></script>
   <!-- PT-06: shared continuous structured reader (dual independent panes). It must
        load before the PTCompare compatibility adapter in compare.js. -->
-  <script src="./doc-reader.js?v=20261130-pt20"></script>
-  <script src="./compare.js?v=20261130-pt20"></script>
+  <script src="./doc-reader.js?v=20261201-pt21"></script>
+  <script src="./compare.js?v=20261201-pt21"></script>
   <!-- PT-15 §4.6: pure reference/file helpers (window.PTNotesRefs). -->
-  <script src="./notes-refs.js?v=20261130-pt20"></script>
+  <script src="./notes-refs.js?v=20261201-pt21"></script>
   <!-- PT-08 modules: self-contained UMD-ish globals used by workbench.js. -->
-  <script src="./skill-picker.js?v=20261130-pt20"></script>
-  <script src="./graph-view.js?v=20261130-pt20"></script>
+  <script src="./skill-picker.js?v=20261201-pt21"></script>
+  <script src="./graph-view.js?v=20261201-pt21"></script>
   <!-- PT-15 §4.4: graph console module (graph-ops). The workbench no longer mounts
        it (the side-by-side graph panel was removed); it stays loaded so the
        popped-out graph-window contract and the historical static checks keep
        working, and the full "图" tab uses PTGraphView. -->
-  <script src="./graph-console.js?v=20261130-pt20"></script>
-  <script src="./workbench.js?v=20261130-pt20"></script>
+  <script src="./graph-console.js?v=20261201-pt21"></script>
+  <script src="./workbench.js?v=20261201-pt21"></script>
 </body>
 </html>

@@ -19,16 +19,16 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
 
 ## 安装
 
-当前 **Windows** 版：**1.13.1**，由 tag `v1.13.1` 触发
+当前 **Windows** 版：**1.14.1**，由 tag `v1.14.1` 触发
 [Windows 发布工作流](.github/workflows/release-windows.yml) 自动构建并发布。macOS 由独立的
 `macos-<版本>` 线以独立的 **(macOS)** release 发布
 （`dsh-paper-translator-<版本>-macos.tgz` + `.sha256`），发布前必须通过真实 macOS 工具链 job
-（见 [docs/RELEASES.md](docs/RELEASES.md) 与 [docs/MACOS.md](docs/MACOS.md)）。此版本没有 Linux 构建。
+（见 [docs/RELEASES.md](docs/RELEASES.md) 与 [docs/MACOS.md](docs/MACOS.md)）。本版本没有 Linux 构建。
 
 目前通过 GitHub Releases 分发（npm 发布暂不可用）：
 
 1. 从[最新 Release](https://github.com/page996/ToTranslateDSH/releases/latest) 下载
-   `dsh-paper-translator-1.13.1-windows.tgz`。
+   `dsh-paper-translator-1.14.1-windows.tgz`。
 2. 作为本地 DSH 包安装，例如：
    ```bash
    dsh plugin --profile <name> add <path-to-tgz>

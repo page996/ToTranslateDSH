@@ -469,8 +469,8 @@ const graphViewSource = await fsp.readFile(path.join(repoRoot, 'assets', 'graph-
 assert.ok(graphViewSource.includes('label: str(merged.label)'), 'graph-view.js normalizes the additive edge label');
 assert.ok(graphViewSource.includes('renderEdgeLabels'), 'graph-view.js renders SVG edge labels');
 assert.ok(graphViewSource.includes('pt-gv__edge-label'), 'graph-view.js emits the edge-label class');
-assert.ok(windowHtml.includes('./graph-console.js?v=20261130-pt20'), 'graph-window.html loads the console with the PT-15 asset version');
-assert.ok(windowHtml.includes('./graph-window.js?v=20261130-pt20'), 'graph-window.html loads its own script with the PT-15 asset version');
+assert.ok(windowHtml.includes('./graph-console.js?v=20261201-pt21'), 'graph-window.html loads the console with the PT-15 asset version');
+assert.ok(windowHtml.includes('./graph-window.js?v=20261201-pt21'), 'graph-window.html loads its own script with the PT-15 asset version');
 assert.ok(windowSource.includes('/messages'), 'graph-window.js posts the prompt to the note messages endpoint');
 assert.ok(windowSource.includes('pt-paper-graph'), 'graph-window.js joins the shared graph BroadcastChannel');
 
@@ -498,6 +498,39 @@ assert.ok(indexSource.includes('skipDeleteConfirm must be a boolean'), 'the grap
 assert.ok(indexSource.includes('const graphUiPrefs = { skipDeleteConfirm: false }'), 'the delete preference lives in host process memory');
 assert.ok(indexSource.includes('notePurge: async'), 'index.js injects the notePurge hook');
 assert.ok(indexSource.includes('markPurged'), 'the notePurge hook calls noteStore.markPurged');
+
+// PT-20.1: deleting the selected node must not crash the refresh. The refresh
+// (applyModel) has to close a stale selection BEFORE renderInspector(), and
+// renderInspector() must re-check the selection after renderNodeInspector()
+// (which closes it for a node that left the visible set) before reading .id.
+function functionBody(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `${name} exists in graph-view.js`);
+  const end = source.indexOf('\n      function ', start + 1);
+  return end > start ? source.slice(start, end) : source.slice(start);
+}
+const applyModelBody = functionBody(graphViewSource, 'applyModel');
+const staleNodeGuardAt = applyModelBody.indexOf('!state.byId[state.selection.id]');
+const renderInspectorAt = applyModelBody.indexOf('renderInspector();');
+assert.ok(staleNodeGuardAt >= 0, 'applyModel validates the selected node against the visible set');
+assert.ok(renderInspectorAt >= 0, 'applyModel renders the inspector');
+assert.ok(
+  staleNodeGuardAt < renderInspectorAt,
+  'the stale-selection guard runs BEFORE renderInspector() (PT-20.1: deleting the selected node threw "Cannot read properties of null (reading \'id\')")',
+);
+const renderInspectorBody = functionBody(graphViewSource, 'renderInspector');
+assert.ok(
+  !renderInspectorBody.includes('ensureNodeDetail(state.selection.id)'),
+  'renderInspector never dereferences state.selection after renderNodeInspector()',
+);
+assert.ok(
+  renderInspectorBody.indexOf('renderNodeInspector(selectedNodeId)') >= 0
+    && renderInspectorBody.indexOf('state.selection.id === selectedNodeId') >
+      renderInspectorBody.indexOf('renderNodeInspector(selectedNodeId)')
+    && renderInspectorBody.indexOf('ensureNodeDetail(selectedNodeId)') >
+      renderInspectorBody.indexOf('state.selection.id === selectedNodeId'),
+  'renderInspector re-checks the still-active selection before ensureNodeDetail()',
+);
 
 /* ===================================================================== */
 /* (1) mount: toolbar, initial load, graph view mount                     */

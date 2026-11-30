@@ -579,7 +579,7 @@ described in [Reference and context markers](#reference-and-context-markers).
 
 | Area | Endpoints |
 |---|---|
-| health | `GET /api/health` — `version` (plugin version, currently `1.14.0`), `codegen` (host reload probe, currently `v1.25.0-toc-purge-ui-sync`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
+| health | `GET /api/health` — `version` (plugin version, currently `1.14.1`), `codegen` (host reload probe, currently `v1.25.0-toc-purge-ui-sync`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
 | model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
 | skills (runtime store) | `GET/POST /api/skills`; `GET/PATCH/DELETE /api/skills/<id>`; `POST /api/skills/preview` (`{mode, skill?, skills?}`, same context builder as real injection; full text, `budget.maxChars:0` = unlimited); `POST /api/skills/restore` |
 | inputs | `GET /api/pdfs`; `POST /api/upload?name=` |
@@ -1140,7 +1140,7 @@ npm run ci              # all of the above
   always built from the tag commit, never from a branch HEAD. See [RELEASES.md](RELEASES.md).
 - **Current distribution is GitHub Releases, not npm.** npm publishing is paused, so each release page
   carries a platform-labelled downloadable tarball (for example
-  `dsh-paper-translator-1.14.0-windows.tgz` under *dsh-paper-translator 1.14.0 (Windows)*). Release
+  `dsh-paper-translator-1.14.1-windows.tgz` under *dsh-paper-translator 1.14.1 (Windows)*). Release
   titles and asset names always name the platform; the macOS line publishes
   `dsh-paper-translator-<version>-macos.tgz` as a separate `(macOS)` release after it adapts the same
   version, and no Linux build is published for this version. Install the tarball as a local DSH package

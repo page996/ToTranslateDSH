@@ -477,7 +477,7 @@ loopback 回退认证；跨站请求返回 403，缺少认证返回 401。`[ev:]
 
 | 领域 | 端点 |
 |---|---|
-| health | `GET /api/health` —— `version`（插件版本，当前 `1.14.0`）、`codegen`（宿主持久化重载探针，当前 `v1.25.0-toc-purge-ui-sync`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`fileMemory`、`fileMemoryLimit:100`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`fileMemoryApi`（路由/方法/上限/预览/上下文块/工具/产物 kind/继承方式）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
+| health | `GET /api/health` —— `version`（插件版本，当前 `1.14.1`）、`codegen`（宿主持久化重载探针，当前 `v1.25.0-toc-purge-ui-sync`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`fileMemory`、`fileMemoryLimit:100`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`fileMemoryApi`（路由/方法/上限/预览/上下文块/工具/产物 kind/继承方式）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
 | 模型设置 | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`；`PUT /api/models` body `{translation?,notes?}` → 同样的报告 + `changed`（400 带 `errors[]`）；`POST /api/models/reset`；`POST /api/models/api-key` body `{provider,apiKey}`；`DELETE /api/models/api-key?provider=` —— 见[模型设置与 API Key](#模型设置与-api-key) |
 | 技能（运行时存储） | `GET/POST /api/skills`；`GET/PATCH/DELETE /api/skills/<id>`；`POST /api/skills/preview`（`{mode, skill?, skills?}`，与真实注入相同的上下文构建器；全文、`budget.maxChars:0` = 无上限）；`POST /api/skills/restore` |
 | 输入 | `GET /api/pdfs`；`POST /api/upload?name=` |
@@ -922,8 +922,8 @@ npm run ci              # 以上全部
   并纠正规范标题，历史 notes 保留）。资产始终由 tag 指向的提交构建，绝不用分支 HEAD。见
   [RELEASES.md](RELEASES.md)。
 - **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用，因此每个 release 页面附带按平台命名的
-  可下载 tarball（例如 *dsh-paper-translator 1.14.0 (Windows)* 下的
-  `dsh-paper-translator-1.14.0-windows.tgz`）。release 标题和资产名都会注明平台；macOS 线在适配同一
+  可下载 tarball（例如 *dsh-paper-translator 1.14.1 (Windows)* 下的
+  `dsh-paper-translator-1.14.1-windows.tgz`）。release 标题和资产名都会注明平台；macOS 线在适配同一
   版本后以独立 `(macOS)` release 发布 `dsh-paper-translator-<版本>-macos.tgz`，本版本不提供 Linux
   构建。tarball 作为本地 DSH 包安装（`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的
   本地路径安装），然后重载 DSH。
