@@ -5804,7 +5804,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         // PT-15: cache-busting asset generation for the workbench window (the
         // static HTML itself is cached by the browser; the query token changes
         // with each plugin generation).
-        query.set('v', '20261129-pt19');
+        query.set('v', '20261130-pt20');
         const url = origin + BASE + 'assets/workbench.html?' + query.toString();
         const key = targetDocId ? 'doc:' + targetDocId : targetJobId ? 'job:' + targetJobId : '';
         const saved = viewerStatesRef.current.get(key) || {};

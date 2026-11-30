@@ -83,7 +83,7 @@
   var BLOCK_KINDS = {
     title: 1, authors: 1, other: 1, abstract: 1, heading: 1, paragraph: 1,
     caption: 1, figure: 1, table: 1, equation: 1, reference_heading: 1,
-    reference: 1, code: 1, footnote: 1,
+    reference: 1, code: 1, footnote: 1, toc_entry: 1,
   };
 
   /* ------------------------------------------------------------------- i18n */
@@ -539,6 +539,8 @@
         return { size: 0.82, align: 'left', lineHeight: 1.5, spaceBefore: 0.6, spaceAfter: 0.6 };
       case 'paragraph':
         return { size: 1.0, align: 'justify', lineHeight: 1.55, spaceBefore: 0, spaceAfter: 0.6 };
+      case 'toc_entry':
+        return { size: 0.95, align: 'left', lineHeight: 1.35, spaceBefore: 0.1, spaceAfter: 0.15 };
       default:
         return { size: 0.95, align: 'left', lineHeight: 1.55, spaceBefore: 0.2, spaceAfter: 0.5 };
     }
@@ -705,6 +707,7 @@
       page: numberOrNull(raw.page),
       level: level,
       number: raw.number != null ? String(raw.number) : '',
+      tocPage: raw.tocPage != null ? String(raw.tocPage) : '',
       style: normalizeStyle(raw.style, kind, level, hasStyle),
       sourceText: stringOr(raw.source),
       targetText: stringOr(raw.target),
@@ -1044,6 +1047,8 @@
         return 'dr-footnote';
       case 'other':
         return 'dr-para dr-other';
+      case 'toc_entry':
+        return 'dr-para dr-toc-entry';
       default:
         return 'dr-para';
     }
@@ -1439,7 +1444,7 @@
     if (block.page !== null) element.setAttribute('data-page', String(block.page));
     if (block.untranslated) element.classList.add('dr-untranslated');
     if (block.approx) element.classList.add('dr-approx-block');
-    if (block.level != null && block.kind === 'heading') element.setAttribute('data-level', String(block.level));
+    if (block.level != null && (block.kind === 'heading' || block.kind === 'toc_entry')) element.setAttribute('data-level', String(block.level));
     applyStyleVars(element, block.style);
     /* PT-07 A2-2: only CJK blocks get the line-height floor; Latin blocks keep
      * the exact host style line-height. */
@@ -1501,10 +1506,17 @@
         content.appendChild(footnoteMarker);
         content.appendChild(document.createTextNode(SPACE));
       }
-      if ((block.kind === 'heading' || block.kind === 'reference_heading') && block.number && info.text.indexOf(block.number) !== 0) {
+      if ((block.kind === 'heading' || block.kind === 'reference_heading' || block.kind === 'toc_entry') && block.number && info.text.indexOf(block.number) !== 0) {
         content.appendChild(document.createTextNode(block.number + SPACE));
       }
       this.fillInline(content, info, block);
+      if (block.kind === 'toc_entry' && block.tocPage) {
+        var tocPageEl = document.createElement('span');
+        tocPageEl.className = 'dr-toc-page';
+        tocPageEl.textContent = block.tocPage;
+        content.appendChild(document.createTextNode(SPACE));
+        content.appendChild(tocPageEl);
+      }
       target = content;
     }
     if (info.isFallback) {

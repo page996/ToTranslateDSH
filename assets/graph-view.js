@@ -22,7 +22,8 @@
  *   view.refresh(); view.focusNode(id); view.destroy(); view.element;
  *   view.setCurrent(id); view.setShowDeleted(bool); view.getShowDeleted();
  *   view.setNoteMeta(map); view.setLiveStatus(status|null); view.expand();
- *   view.deleteNode(id); view.restoreNode(id); view.renameNode(id);
+ *   view.deleteNode(id); view.restoreNode(id); view.purgeNode(id);
+ *   view.renameNode(id);
  *   view.reparentNode(id); view.removeEdge(edgeId);
  *   view.openAudit(nodeId); view.refreshAudit(nodeId);
  *
@@ -31,8 +32,10 @@
  *   GET  <base>/graph/nodes/<id>      -> {ok, node, incoming, outgoing, context, snapshots}
  *   GET  <base>/graph/edges/<id>      -> {ok, edge, snapshots}        (not needed: export carries edges)
  *   GET  <base>/graph/audit?nodeId=&limit=20  -> {ok, entries, hasMore, next, warnings}
+ *   GET  /paper-translator/api/graph-ui-prefs -> {ok, prefs:{skipDeleteConfirm}}
+ *   PUT  /paper-translator/api/graph-ui-prefs  body {skipDeleteConfirm:boolean}
  *   POST <base>/graph/patches         body {ops:[...]}  (updateNode / removeNode /
- *        restoreNode / removeEdge / reparentNode; see PT-11 lib/graph.js)
+ *        restoreNode / purgeNode / removeEdge / reparentNode; see PT-11 lib/graph.js)
  *
  * PT-12 client-side visibility: /graph/export carries the raw graph (tombstoned
  * nodes plus removed/dangling edges) and the visible summary. Deleted nodes and
@@ -101,6 +104,9 @@
   var MAX_REASON = 500;
   var MAX_LIVE_LABEL = 40;
   var PREF_SAVE_DELAY = 260;
+  // PT-20: host process-local graph UI preferences ("本次启动不再提示" /
+  // "don't ask again until restart"). A UI convenience only, never graph truth.
+  var GRAPH_UI_PREFS_PATH = API_PREFIX + '/graph-ui-prefs';
 
   var DICT = {
     'zh-CN': {
@@ -235,6 +241,7 @@
       menuDelete: '删除节点…',
       menuRename: '改名…',
       menuRestore: '恢复节点…',
+      menuPurge: '永久移除…',
       menuMove: '移动到父节点…',
       menuAudit: '显示审计',
       dialogClose: '关闭对话框',
@@ -254,6 +261,17 @@
       deleting: '删除中…',
       deleteDone: '已删除 {n} 个节点',
       deleteFailed: '删除失败：{msg}',
+      /* PT-20: process-local "don't ask again" + permanent purge of a tombstone */
+      deleteSkipConfirm: '本次启动不再提示',
+      deleteSkipConfirmHint: '勾选并成功删除后，本次插件启动内在删除没有可见子节点的节点时不再弹窗；重启后恢复提示。',
+      purgeTitle: '永久移除节点',
+      purgeBody: '永久移除「{title}」？将同时删除该节点的 {n} 条关联边，且不可恢复。',
+      purgeConfirm: '永久移除',
+      purging: '移除中…',
+      purgeDone: '已永久移除节点',
+      purgeFailed: '永久移除失败：{msg}',
+      nodeNotPurged: '只有已删除（墓碑）节点可以永久移除。',
+      purgeRootBlocked: '根节点不能永久移除（其目录承载会话与附件）。',
       restoreTitle: '恢复节点',
       restoreBody: '恢复「{title}」？恢复后节点会重新出现在图中。',
       restoreIncludeDescendants: '同时恢复全部后代',
@@ -426,6 +444,7 @@
       menuDelete: 'Delete node…',
       menuRename: 'Rename…',
       menuRestore: 'Restore node…',
+      menuPurge: 'Purge permanently…',
       menuMove: 'Move to parent…',
       menuAudit: 'Show audit',
       dialogClose: 'Close dialog',
@@ -445,6 +464,17 @@
       deleting: 'Deleting…',
       deleteDone: 'Deleted {n} node(s)',
       deleteFailed: 'Delete failed: {msg}',
+      /* PT-20: process-local "don't ask again" + permanent purge of a tombstone */
+      deleteSkipConfirm: 'Don’t ask again until restart',
+      deleteSkipConfirmHint: 'Check this and complete a delete: leaf-only deletes stop asking for the rest of this plugin run (a restart brings the dialog back).',
+      purgeTitle: 'Purge node permanently',
+      purgeBody: 'Purge “{title}” permanently? Its {n} incident edge(s) will be deleted too; this cannot be undone.',
+      purgeConfirm: 'Purge permanently',
+      purging: 'Purging…',
+      purgeDone: 'Node purged',
+      purgeFailed: 'Purge failed: {msg}',
+      nodeNotPurged: 'Only deleted (tombstoned) nodes can be purged.',
+      purgeRootBlocked: 'Root nodes cannot be purged (their folder hosts sessions and attachments).',
       restoreTitle: 'Restore node',
       restoreBody: 'Restore “{title}”? It will reappear in the graph.',
       restoreIncludeDescendants: 'Also restore every descendant',
@@ -709,7 +739,9 @@
       currentId: '',
       audit: { nodeId: '', loading: false, entries: [], hasMore: false, warnings: [], error: null, seq: 0 },
       dialog: null,
-      prefsApplied: false
+      prefsApplied: false,
+      // PT-20: host process-local delete preference (read once on mount).
+      deletePrefs: { loaded: false, skipConfirm: false }
     };
 
     var loadChain = Promise.resolve(true);
@@ -961,6 +993,38 @@
     }
 
     /* ------------------------------------------------------ PT-12 mutations */
+
+    /* PT-20: process-local delete preference ("本次启动不再提示"). It lives in the
+     * HOST process (memory only), so every graph window of this plugin run shares
+     * it and a plugin reload / process exit resets it. A failed read or write only
+     * degrades to asking again; it never blocks the delete itself. */
+    function loadDeletePrefs() {
+      if (state.deletePrefs.loaded) return Promise.resolve(state.deletePrefs.skipConfirm);
+      return callFetch(GRAPH_UI_PREFS_PATH).then(function (payload) {
+        var prefs = payload && isObject(payload.prefs) ? payload.prefs : {};
+        state.deletePrefs.skipConfirm = prefs.skipDeleteConfirm === true;
+        state.deletePrefs.loaded = true;
+        return state.deletePrefs.skipConfirm;
+      }).catch(function () {
+        state.deletePrefs.loaded = true;
+        return state.deletePrefs.skipConfirm;
+      });
+    }
+
+    function saveDeletePrefs(skip) {
+      var next = skip === true;
+      state.deletePrefs.skipConfirm = next;
+      state.deletePrefs.loaded = true;
+      return callFetch(GRAPH_UI_PREFS_PATH, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ skipDeleteConfirm: next })
+      }).catch(function (error) {
+        // Best-effort only: this window keeps the behavior the user just chose.
+        reportError(error);
+        return null;
+      });
+    }
 
     function mutationErrorText(error) {
       var code = error && error.code ? str(error.code) : '';
@@ -2935,6 +2999,11 @@
       actions.push(actionButton(t('centerNode'), function () { centerOnNode(nodeId); }));
       if (node.deleted) {
         actions.push(actionButton(t('restoreConfirm'), function () { restoreNode(nodeId); }, 'primary'));
+        // PT-20: permanent removal of the tombstone (and its incident edges);
+        // root nodes are refused by the host, so the action is not offered.
+        if (node.kind !== 'root') {
+          actions.push(actionButton(t('purgeConfirm'), function () { purgeNode(nodeId); }, 'danger'));
+        }
       } else {
         actions.push(actionButton(t('rename'), function () {
           state.renaming = true;
@@ -3226,6 +3295,8 @@
       }
       if (node.deleted) {
         item(t('menuRestore'), function () { restoreNode(nodeId); });
+        // PT-20: permanent removal is only offered for non-root tombstones.
+        if (node.kind !== 'root') item(t('menuPurge'), function () { purgeNode(nodeId); });
       } else {
         item(t('menuRename'), function () { renameNode(nodeId); });
         if (node.kind !== 'root') item(t('menuMove'), function () { reparentNode(nodeId); });
@@ -3333,6 +3404,11 @@
       postPatch(config.ops).then(function (payload) {
         if (destroyed) return;
         busy(false);
+        // Optional post-commit hook (PT-20: persist the "don't ask again" choice
+        // only after the delete actually succeeded).
+        if (typeof config.onSuccess === 'function') {
+          try { config.onSuccess(payload); } catch (error) { reportError(error); }
+        }
         closeDialog();
         var info = {
           op: config.info && config.info.op ? str(config.info.op) : '',
@@ -3368,6 +3444,22 @@
       if (!node) { toast(t('nodeUnavailable')); return; }
       if (node.deleted) { toast(t('deletedTitle')); return; }
       var descendants = computeDescendants(nodeId);
+      // PT-20: "本次启动不再提示" is host process-local state. Only a delete with no
+      // visible descendants may skip the dialog; a node with children must still
+      // pick cascade/prune explicitly. The failure path is the same as the
+      // dialog's (structured error toast), and no `reason` is required.
+      if (!descendants.length && state.deletePrefs.skipConfirm === true) {
+        postPatch([{ op: 'removeNode', noteId: nodeId, confirm: true, policy: 'refuse' }]).then(function (payload) {
+          if (destroyed) return;
+          finishMutation({ op: 'removeNode', nodeId: nodeId, result: payload }, t('deleteDone', { n: 1 }));
+        }).catch(function (error) {
+          if (destroyed) return;
+          var message = mutationErrorText(error);
+          reportError(error);
+          toast(t('deleteFailed', { msg: message }));
+        });
+        return;
+      }
       var pruneSupported = descendants.length > 0 && node.kind !== 'root' && Boolean(findParentId(nodeId));
       var policy = '';
       var keepMap = {};
@@ -3449,6 +3541,18 @@
         };
       }
       body.appendChild(reason.element);
+      // PT-20: "本次启动不再提示" sits outside the policy area, right after the
+      // reason field. It is a host process-local preference (memory only); for a
+      // node with descendants this action still requires an explicit policy.
+      var skipWrap = el('label', 'pt-gv__dialog-check');
+      var skipBox = doc.createElement('input');
+      skipBox.type = 'checkbox';
+      skipBox.checked = false;
+      skipBox.setAttribute('aria-label', t('deleteSkipConfirm'));
+      skipWrap.title = t('deleteSkipConfirmHint');
+      skipWrap.appendChild(skipBox);
+      skipWrap.appendChild(el('span', 'pt-gv__dialog-check-label', t('deleteSkipConfirm')));
+      body.appendChild(skipWrap);
       body.appendChild(statusEl);
       var busy = makeBusyController([confirmBtn, cancelBtn, dialogCloseBtn]);
       confirmBtn.addEventListener('click', function () {
@@ -3476,7 +3580,10 @@
           info: { op: 'removeNode', nodeId: nodeId },
           busyText: t('deleting'),
           successText: t('deleteDone', { n: deleteCount }),
-          failureText: function (message) { return t('deleteFailed', { msg: message }); }
+          failureText: function (message) { return t('deleteFailed', { msg: message }); },
+          onSuccess: function () {
+            if (skipBox.checked) void saveDeletePrefs(true);
+          }
         });
       });
       openDialog({ kind: 'delete', title: t('deleteTitle'), body: body, actions: [cancelBtn, confirmBtn] });
@@ -3524,6 +3631,50 @@
         });
       });
       openDialog({ kind: 'restore', title: t('restoreTitle'), body: body, actions: [cancelBtn, confirmBtn] });
+    }
+
+    /**
+     * PT-20: permanently remove a tombstoned node. The host deletes the node and
+     * every incident edge (structure and reference/embed) and physically deletes
+     * the backing note file, so the tombstone disappears from the graph, the
+     * export and the "show deleted" list, and a reload/backfill cannot bring it
+     * back. This is the one mutation that requires an explicit second
+     * confirmation: the dialog states the node, the incident-edge count and that
+     * the action cannot be undone.
+     */
+    function purgeNode(nodeId) {
+      if (destroyed) return;
+      var node = state.rawNodeById[nodeId] || null;
+      if (!node) { toast(t('nodeUnavailable')); return; }
+      if (!node.deleted) { toast(t('nodeNotPurged')); return; }
+      if (node.kind === 'root') { toast(t('purgeRootBlocked')); return; }
+      var incident = state.rawEdges.filter(function (edge) {
+        return edge && (edge.from === nodeId || edge.to === nodeId);
+      });
+      var body = el('div', 'pt-gv__dialog-content');
+      var target = el('div', 'pt-gv__dialog-target');
+      target.appendChild(el('span', 'pt-gv__dialog-target-title', nodeTitle(node)));
+      target.appendChild(el('code', 'pt-gv__dialog-target-id', node.id));
+      body.appendChild(target);
+      body.appendChild(dialogHint(t('purgeBody', { title: nodeTitle(node), n: incident.length }), true));
+      var statusEl = dialogStatusEl();
+      body.appendChild(statusEl);
+      var confirmBtn = el('button', 'pt-gv__btn primary danger', t('purgeConfirm'));
+      confirmBtn.type = 'button';
+      var cancelBtn = actionButton(t('cancel'), function () { closeDialog(); });
+      var busy = makeBusyController([confirmBtn, cancelBtn, dialogCloseBtn]);
+      confirmBtn.addEventListener('click', function () {
+        submitDialogOps({
+          ops: [{ op: 'purgeNode', noteId: nodeId, confirm: true }],
+          busy: busy,
+          status: statusEl,
+          info: { op: 'purgeNode', nodeId: nodeId },
+          busyText: t('purging'),
+          successText: t('purgeDone'),
+          failureText: function (message) { return t('purgeFailed', { msg: message }); }
+        });
+      });
+      openDialog({ kind: 'purge', title: t('purgeTitle'), body: body, actions: [cancelBtn, confirmBtn] });
     }
 
     function renameNode(nodeId) {
@@ -4259,6 +4410,8 @@
       setLiveStatus: setLiveStatus,
       deleteNode: deleteNode,
       restoreNode: restoreNode,
+      // PT-20: explicit permanent removal of a tombstone (second confirmation).
+      purgeNode: purgeNode,
       renameNode: renameNode,
       reparentNode: reparentNode,
       removeEdge: removeEdge,
@@ -4274,6 +4427,9 @@
     global.setTimeout(function () {
       if (!destroyed) void refresh();
     }, 0);
+    // PT-20: read the host process-local delete preference once (memory only;
+    // a failed read keeps the confirmation dialog, the safe default).
+    void loadDeletePrefs();
 
     return instance;
   }

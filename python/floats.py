@@ -17,15 +17,32 @@ from pageparse import Line, PageData
 Rect = Tuple[float, float, float, float]
 
 CAPTION_RE = re.compile(
-    r"^\s*(?:(?P<fig>(?i:figure|fig\.?)\s*(?P<fignum>[0-9]{1,3}[a-z]?))"
-    r"|(?P<tab>(?i:table)\s*(?P<tabnum>[0-9]{1,3}[a-z]?))"
-    r"|(?P<cn>(?:图|表)\s*(?P<cnnum>[0-9]{1,3})))"
+    # Caption numbers may be sub-numbered ("Table 2.1", "Figure A.3", "表 2.1").
+    # The negated lookahead keeps the matcher from backtracking to the *first*
+    # integer of a dotted number and treating the dot as the label separator:
+    # without it "Table 2.1 shows the sizes ..." (a body paragraph that merely
+    # starts with a table reference) is read as the caption "Table 2" + "."
+    # separator and the paragraph is then swallowed by a heuristic table crop.
+    r"^\s*(?:(?P<fig>(?i:figure|fig\.?)\s*"
+    r"(?P<fignum>[0-9]{1,3}(?:\.[0-9]{1,2})*[A-Za-z]?(?!\.[0-9])))"
+    r"|(?P<tab>(?i:table)\s*(?P<tabnum>[0-9]{1,3}(?:\.[0-9]{1,2})*[A-Za-z]?(?!\.[0-9])))"
+    r"|(?P<cn>(?:图|表)\s*(?P<cnnum>[0-9]{1,3}(?:\.[0-9]{1,2})*(?!\.[0-9]))))"
     # Separator between the label and the caption text.  Besides the classic
     # ":"/"." it must accept the "|" / "—" / "–" Typst and some LaTeX classes
     # print ("Figure 1 | The component lifecycle", "Table 2 — ..."); without
     # them an uncaptioned *detected* figure is dropped and a booktabs table is
     # never paired with its caption.
     r"(?:\s*[:：.、|—–·]\s*|\s+[A-Z0-9(]|\s*$)"
+)
+
+# Function words that mark running text.  Table cells and word-list rows are
+# built from labels/numbers and almost never repeat these.
+_PROSE_STOPWORD_RE = re.compile(
+    r"\b(?:the|a|an|of|and|or|to|in|on|for|with|that|this|these|those|is|are|"
+    r"was|were|be|been|we|our|us|it|its|as|by|from|at|not|but|which|such|"
+    r"than|then|also|can|could|may|might|should|would|will|has|have|had|"
+    r"their|they|them|there|here|when|where|while|because|however|between)\b",
+    re.I,
 )
 
 
@@ -267,6 +284,41 @@ def _cluster_drawings(
     return clusters
 
 
+def _cluster_is_text_highlight(
+    cluster: Sequence[Rect], rect: Rect, page: PageData, body_size: float
+) -> bool:
+    """True for a cluster of small filled rectangles behind running text.
+
+    Some PDFs draw inline ``\\code``/quote highlights as one tiny filled
+    rectangle per word.  Many such rectangles cluster (12pt margin) into a
+    page-wide "figure" candidate that sits *on top of* a body paragraph, which
+    then splits the paragraph around a bogus uncaptioned figure crop (RAG page
+    6: two paragraphs were cut by a highlight band).  Real vector artwork has
+    large shapes, so a cluster dominated by text-height rectangles that covers
+    at least two body text lines is a highlight, not a figure.
+    """
+    if not cluster:
+        return False
+    tiny = sum(
+        1
+        for candidate in cluster
+        if (candidate[3] - candidate[1]) <= 1.8 * body_size
+    )
+    if tiny < 0.7 * len(cluster):
+        return False
+    covered = 0
+    for line in page.lines:
+        if line.is_rotated or not line.text.strip():
+            continue
+        overlap = min(line.x1, rect[2]) - max(line.x0, rect[0])
+        if overlap <= 0:
+            continue
+        width = max(1.0, line.x1 - line.x0)
+        if overlap / width >= 0.5 and line.height <= 2.2 * body_size:
+            covered += 1
+    return covered >= 2
+
+
 def find_figure_candidates(
     page: PageData, table_rects: Sequence[Rect], body_size: float
 ) -> List[FigureCandidate]:
@@ -292,6 +344,8 @@ def find_figure_candidates(
         if area < 1500:
             continue
         if any(rect_overlap_ratio(rect, t) > 0.35 for t in table_rects):
+            continue
+        if _cluster_is_text_highlight(cluster, rect, page, body_size):
             continue
         candidates.append(FigureCandidate(bbox=rect, source="drawings", n_parts=len(cluster)))
     # merge side-by-side candidates (e.g. two panels of one figure)
@@ -685,6 +739,14 @@ def _table_looks_valid(bbox: Rect, rows: List[List[str]], page: PageData) -> boo
     short = sum(1 for c in cells if c.strip() and len(c.strip()) <= 2)
     if nonempty and short / nonempty > 0.45:
         return False
+    # Reject a body paragraph sliced into "columns" by PyMuPDF: a real table
+    # cell is short/structured, a prose paragraph is a run of wordy sentences.
+    prose_cells = sum(
+        1 for c in cells
+        if c.strip() and _cell_is_prose(c)
+    )
+    if nonempty and prose_cells / nonempty >= 0.5:
+        return False
     return True
 
 
@@ -753,6 +815,42 @@ def _looks_table_like(line: Line) -> bool:
     if len(text) <= 28:
         return True
     return False
+
+
+def _line_is_prose(line: Line) -> bool:
+    """True for a wrapped body-text line (never a table row).
+
+    The heuristic table builder works from visual rows of *short* cells.  A
+    justified body paragraph is a run of long, single-fragment, full-column
+    lines that use ordinary English function words; swallowing one into a table
+    crop silently removes translatable prose (GPT-3 page 8: the paragraphs that
+    start with "Table 2.1 shows ..." anchored a table whose body was the
+    neighbouring prose).  Word-list table rows ("Atheism 'Theists', 'Cool',
+    ...") are long but have no function words, and multi-cell rows are caught by
+    the span-gap test, so real tables stay accepted.
+    """
+    text = line.text.strip()
+    if not text:
+        return False
+    words = text.split()
+    if len(words) < 9:
+        return False
+    if _line_cell_gaps(line) >= 1:
+        return False
+    stopwords = _PROSE_STOPWORD_RE.findall(text)
+    if len(stopwords) < 2:
+        return False
+    alpha = sum(1 for char in text if char.isalpha())
+    return alpha / max(1, len(text)) >= 0.55
+
+
+def _cell_is_prose(cell: str) -> bool:
+    """Cell-level counterpart of :func:`_line_is_prose` for rebuilt grids."""
+    text = str(cell or "").strip()
+    words = text.split()
+    if len(words) < 9:
+        return False
+    return len(_PROSE_STOPWORD_RE.findall(text)) >= 2
 
 
 def build_heuristic_table(
@@ -931,6 +1029,16 @@ def build_heuristic_table(
                     body_lines = body_lines[index:]
                     break
 
+        prose_lines = [line for line in body_lines if _line_is_prose(line)]
+        # A caption-anchored region must look like table rows.  A run of wrapped
+        # body sentences is prose that merely follows a "Table 2.1 shows ..."
+        # reference; rejecting the candidate keeps those lines in the page flow
+        # (translated normally) instead of freezing them into an image crop.
+        # A single long note line next to a real table stays accepted.
+        if len(prose_lines) >= 2 or (
+            prose_lines and len(prose_lines) / max(1, len(body_lines)) > 0.34
+        ):
+            return None
         body = rect_union([line.bbox for line in body_lines])
         caption_width = caption.bbox[2] - caption.bbox[0]
         if caption_width < 0.72 * page.width:
@@ -1036,6 +1144,15 @@ def build_heuristic_table(
             cells.append((cell, line.x0, line.x1))
         if cells:
             raw_rows.append(cells)
+    # Rows made of long prose cells are not a table grid: this is the same
+    # prose-swallowing defence as in region_rect(), for the path where the scan
+    # collected a few "table-like" seed lines but the body is body text.
+    total_cells = sum(len(row) for row in raw_rows)
+    prose_cells = sum(
+        1 for row in raw_rows for (cell, _x0, _x1) in row if _cell_is_prose(cell)
+    )
+    if total_cells and prose_cells / total_cells >= 0.5:
+        return None
     table_html = ""
     ncols = 0
     if raw_rows:

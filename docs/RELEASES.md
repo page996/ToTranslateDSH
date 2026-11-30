@@ -20,10 +20,10 @@ the same invariants and the same playbook below. The npm registry path
 | **Windows** | `main` | `package.json` | `v<version>` | `dsh-paper-translator-<version>-windows.tgz` (+ `.sha256`) | `dsh-paper-translator <version> (Windows)` | [`ci.yml`](../.github/workflows/ci.yml) | [`release-windows.yml`](../.github/workflows/release-windows.yml) |
 | **macOS** | `macos-<version>` | the same `package.json` version | `v<version>-macos` | `dsh-paper-translator-<version>-macos.tgz` (+ `.sha256`) | `dsh-paper-translator <version> (macOS)` | `ci-macos.yml` on the macOS line | `release-macos.yml` on the macOS line |
 
-Current state: Windows **1.13.1** at tag `v1.13.1` (published automatically by
+Current state: Windows **1.14.0** at tag `v1.14.0` (published automatically by
 `release-windows.yml`); the macOS line's latest published build is **1.12.0** at tag `v1.12.0-macos`
-(branch `macos-1.12.0`) and adopts 1.13.1 next as `macos-1.13.1` / `v1.13.1-macos`, producing
-`dsh-paper-translator-1.13.1-macos.tgz`.
+(branch `macos-1.12.0`) and adopts 1.14.0 next as `macos-1.14.0` / `v1.14.0-macos`, producing
+`dsh-paper-translator-1.14.0-macos.tgz`.
 
 ## Invariants
 
@@ -109,7 +109,7 @@ Record the old and new asset SHA-256 when repairing a release users may already 
 
 ### What the workflow refuses
 
-- a tag that is not `v<major>.<minor>.<patch>` (for example `v1.13.1-macos`);
+- a tag that is not `v<major>.<minor>.<patch>` (for example `v1.14.0-macos`);
 - a tag whose version differs from `package.json` at that commit;
 - a tag that does not exist (`gh release create --verify-tag`);
 - any attempt to build from a branch HEAD instead of the tag.
@@ -207,9 +207,9 @@ immediately visible to the other.
 | Windows | `main` | `v<版本>` | `dsh-paper-translator-<版本>-windows.tgz`（+ `.sha256`） | `release-windows.yml`（自动） |
 | macOS | `macos-<版本>` | `v<版本>-macos` | `dsh-paper-translator-<版本>-macos.tgz`（+ `.sha256`） | 该线分支上的 `release-macos.yml` |
 
-当前状态：Windows 已发布 **1.13.1**（tag `v1.13.1`，由工作流自动构建）；macOS 线当前最新发布为
-**1.12.0**（`v1.12.0-macos`，分支 `macos-1.12.0`），随后以 `macos-1.13.1` / `v1.13.1-macos` 跟进，
-产出 `dsh-paper-translator-1.13.1-macos.tgz`。
+当前状态：Windows 已发布 **1.14.0**（tag `v1.14.0`，由工作流自动构建）；macOS 线当前最新发布为
+**1.12.0**（`v1.12.0-macos`，分支 `macos-1.12.0`），随后以 `macos-1.14.0` / `v1.14.0-macos` 跟进，
+产出 `dsh-paper-translator-1.14.0-macos.tgz`。
 
 **不变式**：
 

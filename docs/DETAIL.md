@@ -46,6 +46,21 @@ first-line/left indent, line height, paragraph spacing, list kind/marker) plus `
 `source.bodyLeading`; the Host turns that into ReaderModelV2 without ever changing block order, text
 or kind.
 
+**Table of contents.** A TOC page is a grid of `number title .... page` rows; merging it as one
+paragraph (or leaving the right-aligned page numbers as stray numeric paragraphs) made the translated
+document unreadable. TOC pages are now reconstructed deterministically into one `toc_entry` block per
+row: `text` is the translatable title only, while `number`, `level` and `toc_page` (the printed page
+number) are structural fields that translation never touches. The renderer prints a leader-dotted TOC
+row (title, number, page) and the reader keeps the same fields. Multi-column TOCs are read column by
+column and wrapped titles are folded into their entry.
+
+**Float false positives.** A caption is only recognised from a real caption label (`Table 2.1: ...`,
+`Figure A.3 — ...`), never from a body paragraph that merely starts with a table reference
+("Table 2.1 shows the sizes ..."); a paragraph swallowed by a heuristic table crop lost its translation
+and became an untranslatable image. Heuristic table regions must also look like rows of short cells
+(not wrapped body prose), and clusters of tiny filled rectangles behind running text (inline code
+highlights) are not figure artwork.
+
 **Original assets fixed by index.** Every figure/table is cropped once at ~300 dpi (a figure crop is
 the union of the vector artwork above its caption; a table crop widens to the detected table rules;
 both keep the original pixels only). Crops are copied to `assets/locked/asset-NNN-*.png` and indexed
@@ -237,7 +252,10 @@ new tab, `[ev:<id>]` opens the evidence entry, `[[block:<blockId>]]` jumps the r
 
 A note can be tombstoned by a graph deletion: tombstoned notes are hidden from the notes list/tree by
 default (`includeDeleted=1` returns them), accept no new messages (HTTP 409 `note/deleted`) and accept
-no child creation (409 `note/parent-deleted`); restore clears the tombstone. Note JSON writes are
+no child creation (409 `note/parent-deleted`); restore clears the tombstone. A tombstoned **non-root**
+note can also be removed permanently through the graph `purgeNode` operation (see the graph section):
+the note file is physically deleted and the record disappears from every listing, export and
+backfill, so it is never shown as a deleted node again. Note JSON writes are
 serialized per logical note (atomic tmp+rename with bounded transient-`EPERM`/`EBUSY`/`EACCES` retries;
 different notes stay parallel). Note sessions are only ever **archived/unarchived** through the
 Host-native `workspaceController` (reversible, optional `stopActivity`, never hard-deleted, session
@@ -331,7 +349,12 @@ Deletion/removal/reparenting are **tombstones**, never physical deletes: `remove
 {confirm:true, policy:'refuse'|'cascade'|'prune', keep?[]}` (a node with visible children is refused
 with `graph/node-has-children` unless cascade/prune is explicit), `restoreNode
 {includeDescendants?}`, `removeEdge`, `reparentNode`, and `updateEdge {edgeId,label}`; `addEdge` and
-note creation accept `label` directly. Unified visibility hides tombstones from every read/UI path by
+note creation accept `label` directly. The single exception is `purgeNode {confirm:true}`: it
+permanently removes an **already tombstoned, non-root** node together with every incident edge
+(structure and reference/embed alike) and deletes its backing note file through the injected
+`notePurge` hook, so the audit journal keeps the history but the node can never be listed, exported,
+restored or resurrected by backfill; root nodes are refused (`graph/purge-root-unsupported`).
+Unified visibility hides tombstones from every read/UI path by
 default (`includeDeleted=1` returns them). `GET …/graph` / `GET …/graph/export` (and GraphPatch
 writes) backfill missing nodes/edges idempotently — existing nodes are authoritative and a converged
 graph is not rewritten.
@@ -346,9 +369,17 @@ overall). Note sessions receive a `[graph-context]` parent chain (≤4 levels; t
 including header/separators, is configurable and defaults to `0` = unlimited) and can only submit
 schema-validated **GraphPatch**
 operations through the agent-scoped `graph_patch`/`graph_query` tools; an agent may modify only its own
-subtree (403 `graph/forbidden`). The graph view (`assets/graph-view.js`,
-`assets/graph-console.js`, `assets/graph-window.html`) is a client of the same routes, not a second
-state backend.
+subtree (403 `graph/forbidden`). The graph surfaces (`assets/graph-view.js` in the workbench **图** tab
+and in the popped-out `assets/graph-window.html`; `assets/graph-console.js` is the popup/console shell)
+are clients of the same routes, not a second state backend. The notes pane no longer hosts a
+side-by-side graph panel: the tab and the popped-out window are the only graph views, and they
+reconcile through the host data plus the `pt-paper-graph` BroadcastChannel.
+
+**Process-local graph UI preferences.** `GET/PUT /paper-translator/api/graph-ui-prefs` exposes
+`{skipDeleteConfirm:boolean}`. The delete dialog offers “don't ask again until restart”; when checked
+and a delete succeeds, later removals of leaf nodes skip the dialog for the rest of this plugin
+process. The value lives in host memory only (never a file, never `localStorage`) and resets on a
+plugin reload/DSH restart. The deletion `reason` stays optional at the API level.
 
 **Public evidence tree (document-scoped, content-addressed).** `lib/evidence.js` keeps
 `<doc>/evidence/tree.json` + `.bak` + content-addressed `blobs/<sha256>` shared by every note of the
@@ -486,7 +517,7 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
           note attachments → <doc>/notes/<rootId>/attachments/ + [attachments-context]
           note file memory → <doc>/notes/<rootId>/file-memory.json + file-memory/ + [file-memory]
           post-turn naming → one-line node title (titleSource summary) + empty parent-edge label
-          notes graph UI → assets/graph-console.js in the notes tab; assets/graph-window.html popup
+          notes graph UI → assets/graph-view.js in the 图 tab; assets/graph-window.html popup
           skill injection → runtime skill store; base every turn / workflow in code mode (full text)
           active view → console writes GET/PUT /api/active-view; workbench follows read-only
           document graph → <doc>/graph/graph.json + snapshots; note agents submit GraphPatches only
@@ -548,7 +579,7 @@ described in [Reference and context markers](#reference-and-context-markers).
 
 | Area | Endpoints |
 |---|---|
-| health | `GET /api/health` — `version` (plugin version, currently `1.13.1`), `codegen` (host reload probe, currently `v1.24.0-file-memory-100`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
+| health | `GET /api/health` — `version` (plugin version, currently `1.14.0`), `codegen` (host reload probe, currently `v1.25.0-toc-purge-ui-sync`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
 | model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
 | skills (runtime store) | `GET/POST /api/skills`; `GET/PATCH/DELETE /api/skills/<id>`; `POST /api/skills/preview` (`{mode, skill?, skills?}`, same context builder as real injection; full text, `budget.maxChars:0` = unlimited); `POST /api/skills/restore` |
 | inputs | `GET /api/pdfs`; `POST /api/upload?name=` |
@@ -557,7 +588,7 @@ described in [Reference and context markers](#reference-and-context-markers).
 | comparison (legacy) | `GET /api/jobs/<id>/compare-model` (v3 / `rowLevel:"sentence"`, kept for compatibility); `GET /api/jobs/<id>/alignment-v2` (v2, generator `compare-v2.4`) |
 | document notes (real sessions) | `GET/POST /api/library/documents/<docId>/notes` (`includeDeleted=0\|1`); `GET …/notes/<noteId>` (list + detail; the detail also carries `attachments`, `fileMemory` and the additive `edgeInjection` metadata; every record carries a derived `archived:boolean`); `POST …/notes/<noteId>/messages` (body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`; NDJSON; concurrent turn → 409 JSON; bad mode/skill → 400; tombstoned note → 409 `note/deleted`; the configured turn timeout (Models tab, `0` = no timeout) emits an `error` frame then cancels); `POST …/notes/<noteId>/stop`; `GET/POST/DELETE …/notes/<noteId>/attachments` (`POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤20 per note root → 409 `note/attachment-limit`); `GET/POST/DELETE …/notes/<noteId>/file-memory` (`GET` visible entries with `path`; `POST ?name=<urlencoded>` raw bytes ≤ `maxUploadBytes`, ≤100 entries per note root → 409 `file-memory/limit`, same name overwrites in place; `DELETE ?memoryId=` detaches, a payload is deleted with its last reference; every successful mutation refreshes the graph node); `GET …/notes/<noteId>/session` (`archived:true\|false\|null`); archive/unarchive through the Host-native workspace controller |
 | document article (read-only) | `GET /api/library/documents/<docId>/article` (outline + `apiVersion:1`; untranslated → `article:null` + `reason:'article-not-ready'`); `GET …/article/outline`; `GET …/article/segment?noteId=` (this node's seed-resolved slice + the exact injected `[article-context]`; `noteId` required → 400). Read-only, never returns whole block bodies |
-| document graph (host-authoritative) | `GET …/graph` (idempotent backfill + summary); `GET …/graph/nodes/<noteId>?includeDeleted=0\|1` (tombstones 404 by default; `context` is the parent chain, byte-capped only when a positive graph budget is set); `GET …/graph/edges/<edgeId>` (removed/dangling 404 by default; includes `label`); `GET …/graph/audit?limit=&before=&nodeId=`; `POST …/graph/auto-label` (`{edgeId}` → one bounded model call, failure keeps the label empty); `POST …/graph/patches` and `POST …/graph` (schema-validated GraphPatch: `setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`; tombstone semantics, audit-before-save, `auditId`/`auditIds` in the response) |
+| document graph (host-authoritative) | `GET …/graph` (idempotent backfill + summary); `GET …/graph/nodes/<noteId>?includeDeleted=0\|1` (tombstones 404 by default; `context` is the parent chain, byte-capped only when a positive graph budget is set); `GET …/graph/edges/<edgeId>` (removed/dangling 404 by default; includes `label`); `GET …/graph/audit?limit=&before=&nodeId=`; `POST …/graph/auto-label` (`{edgeId}` → one bounded model call, failure keeps the label empty); `POST …/graph/patches` and `POST …/graph` (schema-validated GraphPatch: `setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode` / `purgeNode`; tombstone semantics except the permanent `purgeNode` for an already-tombstoned non-root node, audit-before-save, `auditId`/`auditIds` in the response) |
 | document evidence tree (host-authoritative) | `GET/POST …/evidence` (summary / add text·path·base64; content-addressed and idempotent); `GET …/evidence/<evidenceId>` (entry + blob utf8/base64); `GET …/evidence/query?id=&query=&tags=&kind=&noteId=`; `POST …/evidence/links`; `GET …/evidence/export` |
 | legacy job notes | `GET/POST /api/jobs/<id>/notes`; `GET/PATCH/DELETE /api/jobs/<id>/notes/<noteId>`; `POST /api/jobs/<id>/notes/<noteId>/chat` (NDJSON; `reader.html` fallback only) |
 | batches | `GET/POST /api/batches`; `GET /api/batches/<id>`; `POST /api/batches/<id>/cancel`; `POST /api/batches/<id>/resume` |
@@ -923,8 +954,10 @@ submit macOS evidence: [PLATFORMS.md](PLATFORMS.md).
   JSON unchanged; a save failure appends a best-effort `audit/rollback` and rethrows. A missing audit
   backend is tolerated only for legacy/test compositions. The journal rotates at 2 MiB and keeps the
   newest 3 segments; `GET …/graph/audit` reads the live segment only (rotated segments are not readable
-  over HTTP). Tombstone/audit-segment/orphan-session cleanup is a later batch and is not implemented;
-  real-scale reuse/GC behaviour is covered by mocked tests only.
+  over HTTP). Tombstone **purge** (`purgeNode`) permanently removes an already-tombstoned non-root node
+  and its incident edges (the note file is deleted; audit entries are kept), but audit-segment rotation
+  and orphan-session cleanup are still a later batch and are not implemented; real-scale reuse/GC
+  behaviour is covered by mocked tests only.
 - `GET …/graph` and `GET …/graph/export` run the idempotent backfill, which only creates missing
   nodes/edges; node/edge/query reads do not run it. `graph/query?start=` returns 404 for a
   deleted/unknown start by default and BFS filters deleted/dangling. Graph node/edge limits are
@@ -1107,7 +1140,7 @@ npm run ci              # all of the above
   always built from the tag commit, never from a branch HEAD. See [RELEASES.md](RELEASES.md).
 - **Current distribution is GitHub Releases, not npm.** npm publishing is paused, so each release page
   carries a platform-labelled downloadable tarball (for example
-  `dsh-paper-translator-1.13.1-windows.tgz` under *dsh-paper-translator 1.13.1 (Windows)*). Release
+  `dsh-paper-translator-1.14.0-windows.tgz` under *dsh-paper-translator 1.14.0 (Windows)*). Release
   titles and asset names always name the platform; the macOS line publishes
   `dsh-paper-translator-<version>-macos.tgz` as a separate `(macOS)` release after it adapts the same
   version, and no Linux build is published for this version. Install the tarball as a local DSH package

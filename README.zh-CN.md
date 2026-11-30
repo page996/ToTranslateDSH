@@ -19,15 +19,15 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
 
 ## 安装
 
-当前 **Windows** 版：**1.13.1**，由 tag `v1.13.1` 触发
+当前 **Windows** 版：**1.14.0**，由 tag `v1.14.0` 触发
 [Windows 发布工作流](.github/workflows/release-windows.yml) 自动构建并发布。macOS 由独立的
-`macos-<版本>` 线发布：`main` 合入 `macos-1.13.1` 后产出 `dsh-paper-translator-1.13.1-macos.tgz`
+`macos-<版本>` 线发布：`main` 合入 `macos-1.14.0` 后产出 `dsh-paper-translator-1.14.0-macos.tgz`
 （见 [docs/RELEASES.md](docs/RELEASES.md)）。此版本没有 Linux 构建。
 
 目前通过 GitHub Releases 分发（npm 发布暂不可用）：
 
 1. 从[最新 Release](https://github.com/page996/ToTranslateDSH/releases/latest) 下载
-   `dsh-paper-translator-1.13.1-windows.tgz`。
+   `dsh-paper-translator-1.14.0-windows.tgz`。
 2. 作为本地 DSH 包安装，例如：
    ```bash
    dsh plugin --profile <name> add <path-to-tgz>
@@ -50,7 +50,8 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
 ## 功能要点
 
 - **公式感知提取** — 用 PyMuPDF 按阅读顺序提取文本层，依据数学字体/几何信息识别行间公式，并为每个
-  文本块记录版式样式，用于还原文档结构。
+  文本块记录版式样式，用于还原文档结构；目录页会按行重建为可翻译的目录条目（成品输出带引导点目录），
+  图注/图只从真实标签识别，正文段落不会再被冻成不可翻译的表格/图片裁切。
   [详情](docs/DETAIL.zh.md#formula-aware-extraction)
 - **联网校验术语** — 每个关键词恰好一次 `web.search` 查询，术语数量由模型决定，词表包含术语 /
   译名 / 领域 / 释义 / 用法 / 来源六列。
@@ -79,8 +80,10 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
   `file_memory_list`/`file_memory_read` 工具读取，在关系图节点上显示为 `kind:'file-memory'` 产物，
   并在创建子节点时自动继承（不复制文件；删除按引用计数；每个随笔根 100 个上限、文本预览 5000 字符）。
   [详情](docs/DETAIL.zh.md#persistent-file-memory)
-- **文档关系图与证据树** — 宿主权威的随笔关系图（软删除墓碑 + 只追加变更日志），以及全文档共享的
-  内容寻址证据树。
+- **文档关系图与证据树** — 宿主权威的随笔关系图（软删除墓碑 + 只追加变更日志），支持把已删除节点
+  **永久移除**（连同关联边与笔记文件；审计日志保留历史），删除弹窗可勾选“本次启动不再提示”；另有
+  全文档共享的内容寻址证据树。关系图只有一个入口——工作台**图** tab 与其弹出窗口——并与随笔面板保持
+  同步。
   [详情](docs/DETAIL.zh.md#document-graph-and-evidence-tree)
 - **模型设置与 API Key** — 在同一个**模型**页配置翻译模型与随笔助手模型、默认/Low/High/Max 推理
   档位、默认不限制的预算与充分大预设、批处理/并发，以及各服务商 API Key。

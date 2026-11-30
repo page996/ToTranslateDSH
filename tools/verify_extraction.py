@@ -344,6 +344,31 @@ def main(argv: list[str]) -> int:
     )
     check(len(blocks) >= 2, "payload has a single block (extraction collapsed)")
 
+    # ---- table-of-contents entries (structural contract) -------------------
+    # A toc_entry has no dot-leader text (the renderer draws the leader) and no
+    # printed page number in `text`; the number/level/page live in their own
+    # fields so the title can be translated without touching the structure.
+    for block in blocks:
+        if not isinstance(block, dict) or str(block.get("kind")) != "toc_entry":
+            continue
+        block_id = str(block.get("id") or "?")
+        text = str(block.get("text") or "").strip()
+        check(bool(text), f"{block_id}: toc_entry has empty title text")
+        check(
+            "\n" not in text and not re.search(r"(?:\s*\.){4,}\s*\d+\s*$", text),
+            f"{block_id}: toc_entry title still carries dot leaders/page number",
+        )
+        toc_page = str(block.get("toc_page") or "").strip()
+        check(
+            bool(re.fullmatch(r"\d{1,3}", toc_page)),
+            f"{block_id}: toc_entry toc_page is not a 1-3 digit page number: {toc_page!r}",
+        )
+        level = block.get("level")
+        check(
+            isinstance(level, int) and 1 <= level <= 4,
+            f"{block_id}: toc_entry level is not 1-4: {level!r}",
+        )
+
     # ---- PT-06: per-block reading style (ReaderModelV2 §4.3 / extraction §5) --
     # The style field is additive: legacy extractions without it stay valid.  If
     # ANY block carries a style (i.e. this extraction is from the styled
@@ -542,7 +567,7 @@ def main(argv: list[str]) -> int:
         kind = str(block.get("kind"))
         if kind not in {
             "paragraph", "abstract", "heading", "caption", "title", "other",
-            "reference", "footnote",
+            "reference", "footnote", "toc_entry",
         }:
             continue
         chains = prose_math_chain_count(str(block.get("text") or ""))
@@ -732,7 +757,7 @@ def main(argv: list[str]) -> int:
             footnote_urls.add(normalize_url(url))
     for block in blocks:
         kind = block.get("kind")
-        if kind not in {"paragraph", "heading", "caption", "abstract", "other"}:
+        if kind not in {"paragraph", "heading", "caption", "abstract", "other", "toc_entry"}:
             continue
         block_id = str(block.get("id") or "?")
         text = str(block.get("text") or "")

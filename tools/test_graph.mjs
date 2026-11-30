@@ -2094,9 +2094,276 @@ assert.ok(pt15LegacyCtx.text.includes('边传递:'), 'old data keeps its delta b
 
 console.log('PT-15 edge label / updateEdge / context priority / legacy data ok');
 
+/* ============================================================================
+ * PT-20: purgeNode — permanent removal of a tombstoned graph node.
+ *
+ * Covers the whole v1 contract: confirm/root/not-tombstoned guards, physical
+ * node + incident edge (parent/reference) removal, one append-only audit entry
+ * next to the untouched removeNode history, snapshot GC, the notePurge hook
+ * (success / missing / throwing / "no backing note") and the backfill
+ * non-resurrection guarantee.
+ * ========================================================================== */
+const pt20Root = await fsp.mkdtemp(path.join(root, 'pt20-'));
+const pt20ResolveDocDir = async (documentId) => {
+  const dir = path.join(pt20Root, String(documentId));
+  await fsp.mkdir(dir, { recursive: true });
+  return dir;
+};
+
+/* ---- (0) fixture: real note store so the purge/backfill loop is honest ---- */
+const pt20Doc = 'doc-pt20purge01';
+const pt20DocDir = await pt20ResolveDocDir(pt20Doc);
+const pt20Audit = createAudit({ resolveDocDir: pt20ResolveDocDir, log: () => {} });
+const pt20NoteStore = createNoteStore({ resolveDocDir: pt20ResolveDocDir, log: () => {} });
+const pt20RootNote = await pt20NoteStore.createRoot(pt20Doc, { title: '永久移除根', seed: { quote: 'purge seed' } });
+const pt20Leaf = await pt20NoteStore.createNode(pt20Doc, {
+  rootId: pt20RootNote.id,
+  parentId: pt20RootNote.id,
+  title: '待永久移除',
+  seed: { quote: 'purge leaf' },
+  edge: { type: 'selection', payload: { quote: 'purge leaf' } },
+});
+const pt20Keep = await pt20NoteStore.createNode(pt20Doc, {
+  rootId: pt20RootNote.id,
+  parentId: pt20RootNote.id,
+  title: '保留节点',
+  seed: { quote: 'keep me' },
+  edge: { type: 'reference', payload: { quote: 'keep me' } },
+});
+const pt20NotesDir = path.join(pt20DocDir, 'notes', pt20RootNote.id, 'nodes');
+const pt20LeafFile = path.join(pt20NotesDir, `${pt20Leaf.id}.json`);
+assert.ok(await fsp.stat(pt20LeafFile).then((stat) => stat.isFile()), 'fixture: the leaf note file exists');
+const pt20Graph = createGraph({
+  resolveDocDir: pt20ResolveDocDir,
+  resolveNotes: async (documentId) => pt20NoteStore.list(documentId, { includeDeleted: true }),
+  noteTombstone: async (documentId, noteId, payload = {}) => (payload?.deleted === false
+    ? pt20NoteStore.markRestored(documentId, noteId)
+    : pt20NoteStore.markDeleted(documentId, noteId, {
+      at: payload?.at ?? null,
+      by: payload?.by ?? null,
+      reason: payload?.reason ?? null,
+    })),
+  notePurge: async (documentId, noteId) => pt20NoteStore.markPurged(documentId, noteId),
+  audit: pt20Audit,
+  log: () => {},
+});
+const pt20Backfill = await pt20Graph.backfill(pt20Doc);
+assert.equal(pt20Backfill.added, 3, 'backfill creates the root and both child nodes');
+// A reference edge is incident too and must be physically removed by the purge.
+const pt20Reference = await pt20Graph.applyPatch(pt20Doc, {
+  ops: [{ op: 'addReference', from: pt20Keep.id, to: pt20Leaf.id, delta: { why: 'purge reference' } }],
+});
+const pt20ReferenceEdgeId = pt20Reference.results[0].edgeId;
+const pt20ParentEdgeId = `edge-${pt20Leaf.id}`;
+const pt20ExportBefore = await pt20Graph.exportGraph(pt20Doc);
+assert.ok(pt20ExportBefore.graph.nodes[pt20Leaf.id], 'fixture: the leaf node exists');
+assert.equal(pt20ExportBefore.graph.nodes[pt20Leaf.id].deleted, false);
+const pt20ChildSnapshotId = pt20ExportBefore.graph.nodes[pt20Leaf.id].snapshotId;
+assert.ok(pt20ChildSnapshotId && pt20ExportBefore.graph.snapshots[pt20ChildSnapshotId], 'fixture: the leaf has a snapshot');
+const pt20ChildSnapshotHash = pt20ExportBefore.graph.snapshots[pt20ChildSnapshotId].hash;
+const pt20ChildSnapshotFile = path.join(pt20DocDir, 'graph', 'snapshots', `${pt20ChildSnapshotHash}.json`);
+assert.ok(await fsp.stat(pt20ChildSnapshotFile).then((stat) => stat.isFile()), 'fixture: the leaf snapshot file exists');
+assert.ok(pt20ExportBefore.graph.edges[pt20ParentEdgeId], 'fixture: the backfilled parent edge exists');
+const pt20GraphFile = path.join(pt20DocDir, 'graph', 'graph.json');
+const pt20AuditAfterFixture = await pt20Audit.summary(pt20Doc);
+assert.equal(pt20AuditAfterFixture.count, 1, 'fixture: the reference-edge patch is audited');
+
+/* ---- (1) guards: confirm / 404 / not tombstoned / root, no side effects ---- */
+const pt20FileBeforeGuards = await fsp.readFile(pt20GraphFile, 'utf8');
+await assert.rejects(
+  () => pt20Graph.applyPatch(pt20Doc, { ops: [{ op: 'purgeNode', noteId: pt20Leaf.id }] }),
+  (error) => error.status === 400 && error.code === 'graph/confirm-required',
+  'purgeNode requires confirm:true',
+);
+await assert.rejects(
+  () => pt20Graph.applyPatch(pt20Doc, { ops: [{ op: 'purgeNode', noteId: 'note-pt20missing1', confirm: true }] }),
+  (error) => error.status === 404,
+  'purging an unknown node is 404',
+);
+await assert.rejects(
+  () => pt20Graph.applyPatch(pt20Doc, { ops: [{ op: 'purgeNode', noteId: pt20Leaf.id, confirm: true }] }),
+  (error) => error.status === 400 && error.code === 'graph/node-not-purged',
+  'a visible (non-tombstoned) node cannot be purged',
+);
+await assert.rejects(
+  () => pt20Graph.applyPatch(pt20Doc, { ops: [{ op: 'purgeNode', noteId: pt20RootNote.id, confirm: true }] }),
+  (error) => error.status === 400 && error.code === 'graph/purge-root-unsupported',
+  'root nodes cannot be purged (their folder hosts sessions/attachments)',
+);
+const pt20AuditAfterGuards = await pt20Audit.summary(pt20Doc);
+assert.equal(pt20AuditAfterGuards.count, pt20AuditAfterFixture.count, 'rejected purges write no audit entry');
+assert.equal(await fsp.readFile(pt20GraphFile, 'utf8'), pt20FileBeforeGuards, 'rejected purges must not rewrite graph.json');
+const pt20SummaryAfterGuards = await pt20Graph.summary(pt20Doc);
+assert.equal(pt20SummaryAfterGuards.counts.nodes, 3, 'rejected purges do not touch the graph');
+
+/* ---- (2) tombstone then purge: node + every incident edge disappear -------- */
+const pt20Delete = await pt20Graph.applyPatch(pt20Doc, {
+  ops: [{ op: 'removeNode', noteId: pt20Leaf.id, confirm: true, policy: 'refuse', reason: '先墓碑' }],
+});
+assert.equal(pt20Delete.notesSynced.nodes, 1, 'the tombstone hook wrote the note JSON');
+assert.ok(await fsp.stat(pt20LeafFile), 'a tombstoned note keeps its backing file');
+const pt20AuditAfterDelete = await pt20Audit.summary(pt20Doc);
+assert.equal(pt20AuditAfterDelete.count, pt20AuditAfterFixture.count + 1);
+const pt20Purge = await pt20Graph.applyPatch(pt20Doc, {
+  ops: [{ op: 'purgeNode', noteId: pt20Leaf.id, confirm: true, reason: '永久移除测试' }],
+});
+assert.equal(pt20Purge.ok, true);
+assert.equal(pt20Purge.results[0].op, 'purgeNode');
+assert.equal(pt20Purge.results[0].noteId, pt20Leaf.id);
+assert.equal(pt20Purge.results[0].purged, true);
+assert.deepEqual(pt20Purge.results[0].affected.nodes, [pt20Leaf.id]);
+assert.ok(pt20Purge.results[0].affected.edges.includes(pt20ParentEdgeId), 'the parent edge is reported as affected');
+assert.ok(pt20Purge.results[0].affected.edges.includes(pt20ReferenceEdgeId), 'the reference edge is reported as affected');
+assert.equal(pt20Purge.notesSynced.purged, 1, 'the note purge hook physically deleted the backing file');
+assert.equal(pt20Purge.notesFailed.purged, 0);
+await assert.rejects(() => fsp.stat(pt20LeafFile), (error) => error.code === 'ENOENT', 'the backing note file is physically deleted');
+assert.equal(await pt20NoteStore.get(pt20Doc, pt20Leaf.id), null);
+assert.equal(await pt20NoteStore.get(pt20Doc, pt20Leaf.id, { includeDeleted: true }), null, 'a purged note is not readable even with includeDeleted');
+assert.equal(await pt20NoteStore.locate(pt20Doc, pt20Leaf.id), null, 'a purged note cannot be located (no session/cwd handoff)');
+const pt20AfterPurge = await pt20Graph.exportGraph(pt20Doc);
+assert.equal(pt20AfterPurge.graph.nodes[pt20Leaf.id], undefined, 'the purged node is gone from the raw graph');
+assert.equal(pt20AfterPurge.graph.edges[pt20ParentEdgeId], undefined, 'the incident parent edge is physically deleted');
+assert.equal(pt20AfterPurge.graph.edges[pt20ReferenceEdgeId], undefined, 'the incident reference edge is physically deleted');
+assert.ok(pt20AfterPurge.graph.nodes[pt20RootNote.id] && pt20AfterPurge.graph.nodes[pt20Keep.id], 'unrelated nodes stay');
+assert.equal(pt20AfterPurge.graph.snapshots[pt20ChildSnapshotId], undefined, 'the purged node snapshot entry is pruned by the save() GC');
+await assert.rejects(() => fsp.stat(pt20ChildSnapshotFile), (error) => error.code === 'ENOENT', 'the orphaned snapshot file is deleted');
+assert.ok(pt20AfterPurge.graph.snapshots[pt20ExportBefore.graph.nodes[pt20RootNote.id].snapshotId], 'the surviving root snapshot is kept');
+await assert.rejects(
+  () => pt20Graph.getNode(pt20Doc, pt20Leaf.id, { includeDeleted: true }),
+  (error) => error.status === 404,
+  'getNode 404s for a purged node even with includeDeleted',
+);
+
+/* ---- (3) audit is append-only: one purgeNode entry, old removeNode kept ---- */
+const pt20AuditAfterPurge = await pt20Audit.summary(pt20Doc);
+assert.equal(pt20AuditAfterPurge.count, pt20AuditAfterDelete.count + 1, 'purgeNode appends exactly one audit entry');
+const pt20Entries = (await pt20Graph.auditRead(pt20Doc, { limit: 50 })).entries;
+assert.equal(pt20Entries[0].op, 'purgeNode');
+assert.equal(pt20Entries[0].reason, '永久移除测试');
+assert.deepEqual(pt20Entries[0].target.nodeIds, [pt20Leaf.id]);
+assert.ok(pt20Entries[0].target.edgeIds.includes(pt20ParentEdgeId));
+assert.ok(pt20Entries[0].target.edgeIds.includes(pt20ReferenceEdgeId));
+assert.ok(pt20Entries[0].affected.nodes.includes(pt20Leaf.id));
+assert.ok(pt20Entries.some((entry) => entry.op === 'removeNode' && entry.target.nodeIds.includes(pt20Leaf.id)), 'the historical removeNode entry is untouched');
+
+/* ---- (4) read-driven backfill / export must not resurrect the purged node -- */
+const pt20Rebackfill = await pt20Graph.backfill(pt20Doc);
+assert.equal(pt20Rebackfill.added, 0, 'backfill must not re-create a purged node');
+assert.equal(pt20Rebackfill.edges, 0, 'backfill must not re-create edges for a purged node');
+const pt20AfterBackfill = await pt20Graph.exportGraph(pt20Doc);
+assert.equal(pt20AfterBackfill.graph.nodes[pt20Leaf.id], undefined);
+assert.equal((await pt20Graph.summary(pt20Doc)).nodes.some((node) => node.id === pt20Leaf.id), false);
+const pt20ListedAfter = await pt20NoteStore.list(pt20Doc, { includeDeleted: true });
+assert.equal(
+  pt20ListedAfter.roots.some((root) => (root.nodes ?? []).some((node) => node.id === pt20Leaf.id)),
+  false,
+  'the notes list (includeDeleted) never shows a purged note again',
+);
+
+/* ---- (5) purging again is a 404 and writes no audit ----------------------- */
+await assert.rejects(
+  () => pt20Graph.applyPatch(pt20Doc, { ops: [{ op: 'purgeNode', noteId: pt20Leaf.id, confirm: true }] }),
+  (error) => error.status === 404,
+  'an already purged node is 404',
+);
+assert.equal((await pt20Audit.summary(pt20Doc)).count, pt20AuditAfterPurge.count);
+
+/* ---- (6) hook honesty: missing / throwing / "no backing file" ------------- */
+const pt20HookIds = { r: 'root-pt20hooks001', n: 'note-pt20hooks001' };
+async function pt20PrepareTombstone(graph, documentId) {
+  for (const [key, nodeId] of Object.entries(pt20HookIds)) {
+    await graph.syncNode(documentId, {
+      id: nodeId,
+      rootId: key === 'r' ? nodeId : pt20HookIds.r,
+      kind: key === 'r' ? 'root' : 'note',
+      title: key,
+      sessionId: `note-pt20-${key}`,
+      workScene: { objective: key },
+    });
+  }
+  await graph.applyPatch(documentId, {
+    ops: [{ op: 'addEdge', from: pt20HookIds.r, to: pt20HookIds.n, type: 'selection', id: 'edge-pt20hooks01' }],
+  });
+  await graph.applyPatch(documentId, {
+    ops: [{ op: 'removeNode', noteId: pt20HookIds.n, confirm: true, policy: 'refuse' }],
+  });
+}
+// (6a) no notePurge hook configured: warning, graph commit still lands.
+const pt20NoHookDoc = 'doc-pt20nohook01';
+const pt20NoHookLogs = [];
+const pt20NoHookGraph = createGraph({
+  resolveDocDir: pt20ResolveDocDir,
+  resolveNotes: async () => ({ roots: [] }),
+  log: (line) => pt20NoHookLogs.push(String(line)),
+});
+await pt20PrepareTombstone(pt20NoHookGraph, pt20NoHookDoc);
+const pt20NoHookPurge = await pt20NoHookGraph.applyPatch(pt20NoHookDoc, {
+  ops: [{ op: 'purgeNode', noteId: pt20HookIds.n, confirm: true }],
+});
+assert.equal(pt20NoHookPurge.ok, true);
+assert.equal(pt20NoHookPurge.notesSynced.purged, 0);
+assert.equal(pt20NoHookPurge.notesFailed.purged, 0);
+assert.ok(pt20NoHookPurge.warnings.some((warning) => warning.includes('note purge hook is unavailable')), pt20NoHookPurge.warnings.join('\n'));
+assert.ok(pt20NoHookLogs.some((line) => line.includes('notePurge hook is not configured')));
+assert.equal((await pt20NoHookGraph.summary(pt20NoHookDoc)).counts.nodes, 1, 'the graph commit happens without the hook');
+
+// (6b) throwing hook: counted as a failure, warning + log, graph commit stays.
+const pt20ThrowDoc = 'doc-pt20throw001';
+const pt20ThrowGraph = createGraph({
+  resolveDocDir: pt20ResolveDocDir,
+  resolveNotes: async () => ({ roots: [] }),
+  notePurge: async () => { throw new Error('purge denied by test'); },
+  log: () => {},
+});
+await pt20PrepareTombstone(pt20ThrowGraph, pt20ThrowDoc);
+const pt20ThrowPurge = await pt20ThrowGraph.applyPatch(pt20ThrowDoc, {
+  ops: [{ op: 'purgeNode', noteId: pt20HookIds.n, confirm: true }],
+});
+assert.equal(pt20ThrowPurge.ok, true);
+assert.equal(pt20ThrowPurge.notesSynced.purged, 0);
+assert.equal(pt20ThrowPurge.notesFailed.purged, 1);
+assert.ok(pt20ThrowPurge.warnings.some((warning) => warning.includes('note purge failed for')), pt20ThrowPurge.warnings.join('\n'));
+
+// (6c) hook returns false (no backing note file): honest "skipped" warning.
+const pt20SkipDoc = 'doc-pt20skip0001';
+const pt20SkipGraph = createGraph({
+  resolveDocDir: pt20ResolveDocDir,
+  resolveNotes: async () => ({ roots: [] }),
+  notePurge: async () => false,
+  log: () => {},
+});
+await pt20PrepareTombstone(pt20SkipGraph, pt20SkipDoc);
+const pt20SkipPurge = await pt20SkipGraph.applyPatch(pt20SkipDoc, {
+  ops: [{ op: 'purgeNode', noteId: pt20HookIds.n, confirm: true }],
+});
+assert.equal(pt20SkipPurge.notesFailed.purged, 1);
+assert.ok(pt20SkipPurge.warnings.some((warning) => warning.includes('note purge skipped')), pt20SkipPurge.warnings.join('\n'));
+// The sibling node and root are untouched by every hook test.
+assert.ok((await pt20SkipGraph.summary(pt20SkipDoc)).nodes.some((node) => node.id === pt20HookIds.r));
+
+// (7) agent scope: an agent may only purge inside its own subtree.
+const pt20AgentDoc = 'doc-pt20agent001';
+const pt20AgentGraph = createGraph({
+  resolveDocDir: pt20ResolveDocDir,
+  resolveNotes: async () => ({ roots: [] }),
+  log: () => {},
+});
+await pt20PrepareTombstone(pt20AgentGraph, pt20AgentDoc);
+await assert.rejects(
+  () => pt20AgentGraph.applyPatch(pt20AgentDoc, {
+    ops: [{ op: 'purgeNode', noteId: pt20HookIds.n, confirm: true }],
+  }, { actorKind: 'agent', actorNoteId: 'note-pt20agent001' }),
+  (error) => error.status === 403 && error.code === 'graph/forbidden',
+  'an agent cannot purge a tombstone outside its subtree',
+);
+assert.ok((await pt20AgentGraph.exportGraph(pt20AgentDoc)).graph.nodes[pt20HookIds.n], 'the rejected agent purge keeps the tombstone');
+
+console.log('PT-20 purgeNode guards/physical removal/audit/snapshot GC/backfill non-resurrection/hook honesty/agent scope ok');
+
+await fsp.rm(pt20Root, { recursive: true, force: true });
 await fsp.rm(pt15Root, { recursive: true, force: true });
 await fsp.rm(pt13Root, { recursive: true, force: true });
 await fsp.rm(root, { recursive: true, force: true });
 await fsp.rm(room, { recursive: true, force: true });
-console.log('test_graph: PASS (snapshots, honest edges, workScene/transition, backfill idempotent + non-clobbering/no-op writes + missing-node creation, query, deleted-start 404, patch, title sync hook + syncNoteTitles opt-out, reference cycle, parent cycle rejected, validation, dangling, backup restore, export, PT-11 audit append/read/paging/filter/rotate/bad-line, visibility G2, getNode/getEdge, cascade/refuse/prune-keep/restore/removeEdge/reparent + write guards + agent subtree 403, tombstone context, sync/backfill tombstone self-heal + legacy data, note hooks missing/failing counts, notes-store tombstone/updateParent/includeDeleted + 18-way concurrent writes, PT-13 graph-context strict 5000B budget + truncation/no-starvation, snapshot signature reuse/8-retention/GC reference protection/maxTotal cap, workScene 32KB clipping without 413, PT-15 edge label default/addEdge/updateEdge 404+409+400+audit+agent scope, contextFor label priority, addChildEdge label, legacy old-data label compatibility)');
+console.log('test_graph: PASS (snapshots, honest edges, workScene/transition, backfill idempotent + non-clobbering/no-op writes + missing-node creation, query, deleted-start 404, patch, title sync hook + syncNoteTitles opt-out, reference cycle, parent cycle rejected, validation, dangling, backup restore, export, PT-11 audit append/read/paging/filter/rotate/bad-line, visibility G2, getNode/getEdge, cascade/refuse/prune-keep/restore/removeEdge/reparent + write guards + agent subtree 403, tombstone context, sync/backfill tombstone self-heal + legacy data, note hooks missing/failing counts, notes-store tombstone/updateParent/includeDeleted + 18-way concurrent writes, PT-13 graph-context strict 5000B budget + truncation/no-starvation, snapshot signature reuse/8-retention/GC reference protection/maxTotal cap, workScene 32KB clipping without 413, PT-15 edge label default/addEdge/updateEdge 404+409+400+audit+agent scope, contextFor label priority, addChildEdge label, legacy old-data label compatibility, PT-20 purgeNode confirm/404/not-tombstoned/root guards + physical node/parent/reference edge removal + append-only purge audit next to intact removeNode history + snapshot GC + backfill non-resurrection + notePurge hook missing/throwing/skipped honesty + agent scope)');
 process.exit(0);

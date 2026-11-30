@@ -109,6 +109,8 @@
 
   /* ---------------------------------------------------- cross-window sync */
 
+  // The mounted console instance (assigned below, once PTGraphConsole mounts).
+  var consoleApi = null;
   var channel = null;
   if (typeof global.BroadcastChannel === 'function') {
     try {
@@ -119,6 +121,12 @@
         if (data.docId && String(data.docId) !== docId) return;
         if (data.source === 'pt-graph-window') return;
         setStatus(t.updated);
+        // Fallback refresh: the console also listens to this channel itself
+        // (graph-console.js), so this stays idempotent when that listener works
+        // and keeps the popup live when only this window's handler fires.
+        if (consoleApi && typeof consoleApi.refresh === 'function') {
+          try { void consoleApi.refresh(); } catch (error) { /* keep the status line */ }
+        }
       };
     } catch (error) {
       channel = null;
@@ -205,7 +213,7 @@
 
   /* ---------------------------------------------------------------- mount */
 
-  var consoleApi = null;
+  // `consoleApi` was declared with the cross-window handlers above.
   if (!global.PTGraphConsole || typeof global.PTGraphConsole.mount !== 'function') {
     if (rootEl) rootEl.appendChild(missing('graph-console.js 未加载 / graph-console.js is missing'));
     return;

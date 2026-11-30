@@ -1,6 +1,6 @@
 # Environment self-check / 环境自检
 
-This document describes how plugin **1.13.1** checks and prepares its runtime environment. The
+This document describes how plugin **1.14.0** checks and prepares its runtime environment. The
 Chinese version comes first, followed by the English version. Platform support and its evidence
 layers are described in [`PLATFORMS.md`](PLATFORMS.md).
 

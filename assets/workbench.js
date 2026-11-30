@@ -274,8 +274,7 @@
       skillsCount: '技能',
       notesBusy: '该随笔正在生成回复，请等它完成或先点「停止」；选中内容未丢失。',
       notesMenuHint: '右键菜单：写随笔 / 快速标记 / 问 AI / 加入当前随笔 / 用选中开始随笔',
-      /* PT-15 §4.4-§4.6: graph panel, attachments, reference chips, preview. */
-      graphConsoleUnavailable: '图谱模块加载失败（graph-console.js 未加载），已降级为简化图谱。',
+      /* PT-15 §4.4-§4.6: graph tab, attachments, reference chips, preview. */
       graphToggle: '图谱',
       graphNewNode: '新建节点',
       graphNewEdge: '连接节点',
@@ -283,8 +282,6 @@
       graphPopOut: '拉出',
       graphPopOutTitle: '在新窗口打开图谱',
       graphPopOutBlocked: '弹窗被浏览器拦截，请允许弹窗后重试。',
-      graphWidthResizeTitle: '拖动调整图谱宽度',
-      graphWidthResizeReset: '双击恢复默认宽度',
       graphCaptureHint: '从原文框选：在左侧对照视图中选中一段内容，Esc 取消',
       notesCaptureCancel: '取消',
       notesAttach: '附件',
@@ -445,6 +442,27 @@
       noteBriefStepCount: '{n} 步',
       noteBriefElapsed: '用时 {d}',
       noteBriefToolFail: '失败 · {text}',
+      /* PT-20: menu/dialog observability. Every menu action and dialog entry
+       * reports success/failure visibly; no path is allowed to fail silently. */
+      notesMenuActionFailed: '「{action}」失败：{msg}',
+      notesCreateFailed: '随笔创建失败，请重试。',
+      notesMenuNoSelection: '没有可用的选中内容；请先在原文中选中一段话。',
+      notesQuickMarkNoParent: '当前没有可挂接的随笔父节点，已改为新建一篇随笔。',
+      notesNeedActive: '还没有打开任何随笔；请先新建或选择一个随笔节点。',
+      notesEmptyMessage: '消息为空，未发送。',
+      notesAttachSendBlocked: '附件未就绪，本轮未发送；请移除失败附件后重试。',
+      notesNarrowWindowHint: '窗口太窄，侧栏被隐藏；请加宽窗口后查看对话。',
+      notesOpenFailed: '随笔打开失败：{msg}',
+      notesOpenMissing: '随笔不存在或已被删除。',
+      notesMenuOpenFailed: '随笔已创建，但对话面板未能打开；请在随笔列表中打开它。',
+      notesDeletedActiveTitle: '当前随笔已被删除',
+      notesDeletedActiveHint: '当前随笔已被删除，对话已停止；可在「图」标签中恢复该节点。',
+      notesAskPrompt: '请针对下面这段选中的论文内容给出解释或回答：',
+      notesAddPrompt: '补充选中内容：',
+      noteGraphSyncFailed: '图谱同步失败：{msg}',
+      noteGraphSyncDeleted: '图谱同步已跳过：该随笔已被删除。',
+      graphPromptMissing: '图谱对话缺少节点或内容，未发送。',
+      graphPromptOpenFailed: '无法打开该图谱节点的对话，请刷新后重试。',
     },
     en: {
       title: 'Paper workbench',
@@ -675,8 +693,7 @@
       skillsCount: 'skills',
       notesBusy: 'This note is already generating a reply. Wait for it or press Stop; your selection is kept.',
       notesMenuHint: 'Right-click: write note / quick mark / ask AI / add to current note / start note with selection',
-      /* PT-15 §4.4-§4.6: graph panel, attachments, reference chips, preview. */
-      graphConsoleUnavailable: 'The graph module (graph-console.js) failed to load; showing the simplified graph.',
+      /* PT-15 §4.4-§4.6: graph tab, attachments, reference chips, preview. */
       graphToggle: 'Graph',
       graphNewNode: 'New node',
       graphNewEdge: 'Link nodes',
@@ -684,8 +701,6 @@
       graphPopOut: 'Pop out',
       graphPopOutTitle: 'Open the graph in a new window',
       graphPopOutBlocked: 'The popup was blocked; allow popups and retry.',
-      graphWidthResizeTitle: 'Drag to resize the graph panel',
-      graphWidthResizeReset: 'Double-click to reset the width',
       graphCaptureHint: 'Quote from the paper: select text in the compare view, Esc to cancel',
       notesCaptureCancel: 'Cancel',
       notesAttach: 'Attach',
@@ -845,6 +860,26 @@
       noteBriefStepCount: '{n} steps',
       noteBriefElapsed: '{d} elapsed',
       noteBriefToolFail: 'Failed · {text}',
+      /* PT-20: menu/dialog observability (mirrors the zh-CN keys above). */
+      notesMenuActionFailed: '“{action}” failed: {msg}',
+      notesCreateFailed: 'Could not create the note; please retry.',
+      notesMenuNoSelection: 'Nothing selected; select a passage in the paper first.',
+      notesQuickMarkNoParent: 'No parent note to attach to; created a new note instead.',
+      notesNeedActive: 'No note is open; create or pick a note node first.',
+      notesEmptyMessage: 'The message is empty; nothing was sent.',
+      notesAttachSendBlocked: 'Attachments are not ready; the turn was not sent. Remove the failed attachment and retry.',
+      notesNarrowWindowHint: 'The window is too narrow and the sidebar is hidden; widen the window to see the conversation.',
+      notesOpenFailed: 'Could not open the note: {msg}',
+      notesOpenMissing: 'The note does not exist or was deleted.',
+      notesMenuOpenFailed: 'The note was created but its conversation panel did not open; open it from the note list.',
+      notesDeletedActiveTitle: 'The active note was deleted',
+      notesDeletedActiveHint: 'The active note was deleted and the turn stopped; restore the node in the Graph tab.',
+      notesAskPrompt: 'Explain or answer this selected passage from the paper:',
+      notesAddPrompt: 'Additional selection content:',
+      noteGraphSyncFailed: 'Graph sync failed: {msg}',
+      noteGraphSyncDeleted: 'Graph sync skipped: the note was deleted.',
+      graphPromptMissing: 'The graph conversation is missing a node or prompt; nothing was sent.',
+      graphPromptOpenFailed: 'Could not open the conversation for that graph node; refresh and retry.',
     },
   }[UI_LANG];
 
@@ -914,6 +949,7 @@
     graphPanel: document.getElementById('wb-graph-panel'),
     graphRefresh: document.getElementById('wb-graph-refresh'),
     graphExport: document.getElementById('wb-graph-export'),
+    graphPopout: document.getElementById('wb-graph-popout'),
     graphSummary: document.getElementById('wb-graph-summary'),
     graphView: document.getElementById('wb-graph-view'),
     tabEvidence: document.getElementById('wb-tab-evidence'),
@@ -954,20 +990,6 @@
     notesNew: document.getElementById('wb-notes-new'),
     notesRefresh: document.getElementById('wb-notes-refresh'),
     notesStatus: document.getElementById('wb-notes-status'),
-    /* PT-15 §4.4: chat + graph panel side by side (graph console). */
-    notesSplit: document.getElementById('wb-notes-split'),
-    notesGraphPane: document.getElementById('wb-notes-graph-pane'),
-    notesGraphResizer: document.getElementById('wb-notes-graph-resizer'),
-    notesGraphToggle: document.getElementById('wb-notes-graph-toggle'),
-    notesGraphNew: document.getElementById('wb-notes-graph-new'),
-    notesGraphEdge: document.getElementById('wb-notes-graph-edge'),
-    notesGraphCollapse: document.getElementById('wb-notes-graph-collapse'),
-    notesGraphPopout: document.getElementById('wb-notes-graph-popout'),
-    /* PT-12 §2: compact live graph replaces the old roots/children list. */
-    notesGraph: document.getElementById('wb-notes-graph'),
-    notesGraphExpand: document.getElementById('wb-notes-graph-expand'),
-    notesGraphRefresh: document.getElementById('wb-notes-graph-refresh'),
-    notesGraphStatus: document.getElementById('wb-notes-graph-status'),
     /* PT-15 §4.6: multi-file attachments (composer). */
     notesComposer: document.getElementById('wb-notes-composer'),
     notesAttach: document.getElementById('wb-notes-attach'),
@@ -1060,25 +1082,16 @@
     sidebarPanel: 'files',
     notes: {
       roots: [],
-      /* PT-12 §2: compact sidebar graph instance + the data it is fed.
+      /* PT-12 §2: derived note metadata for the graph surfaces.
        * graphMeta maps noteId -> {archived?, deleted?, sessionId?, title?} from
-       * GET /notes?includeDeleted=1; graphLiveStatus mirrors the last live badge
-       * pushed to the module so a remount can restore it. */
-      graphView: null,
-      graphDocId: '',
+       * GET /notes?includeDeleted=1 (tombstones included). After the compact
+       * side-by-side graph was removed this map feeds the full "图" tab and the
+       * tombstone guard of the conversation openers. */
       graphMeta: {},
-      graphLiveStatus: null,
-      graphLiveTimer: 0,
       graphTurnTimer: 0,
-      /* PT-15 §4.4: the notes graph panel mounts window.PTGraphConsole (compact);
-       * the historical PTGraphView compact mount stays the degraded fallback. */
-      graphConsole: null,
-      /* Panel layout: null = auto (persisted toggle or narrow-window default). */
-      graphCollapsed: null,
-      graphCollapsedEffective: false,
-      graphNarrow: false,
-      graphWidth: 360,
-      graphRoomTimer: 0,
+      /* PT-20 (S6): debounce for refreshes triggered by graph_* tool calls during
+       * a live turn (the Host writes the graph patch before the turn ends). */
+      graphToolTimer: 0,
       /* PT-15 §4.7: debounce for the post-turn `naming` frame refresh while the
        * live turn is still finishing. */
       namingTimer: 0,
@@ -1243,9 +1256,9 @@
     if (els.filesList) els.filesList.textContent = '';
     if (els.outputList) els.outputList.textContent = '';
     destroyGraphView();
-    // PT-12 §2: the compact notes graph and the derived metadata/live badge all
-    // belong to the old document; drop them so the next loadNotes() remounts.
-    destroyNotesGraph();
+    // The derived note metadata and the debounce timers belong to the old
+    // document; drop them so the next graph load starts clean.
+    stopNotesGraphTimers();
     state.notes.graphMeta = {};
     teardownCompare();
   }
@@ -1284,9 +1297,8 @@
     if (els.notesNodeTitle) setText(els.notesNodeTitle, t('notesSelectNode'));
     if (els.notesSelection) { els.notesSelection.hidden = true; els.notesSelection.textContent = ''; }
     resetNotesInput();
-    // PT-12 §2: no list to re-render; tear the compact graph down (the next
-    // notes-pane load mounts a fresh one for the current document).
-    destroyNotesGraph();
+    // The derived graph metadata belongs to the previous document as well.
+    stopNotesGraphTimers();
     state.notes.graphMeta = {};
     syncNoteModeUi();
   }
@@ -2801,6 +2813,13 @@
       void loadOutputs();
       if (state.sidebarPanel === 'notes') void loadNotes();
     }
+    // PT-20 (S7): a window that regained focus / became visible may have missed
+    // graph mutations from another window. The graph tab and the open note's
+    // metadata are cheap when nothing changed and stale otherwise.
+    if (all || kinds.library) {
+      refreshNotesGraph();
+      if (state.notes.activeId) void refreshActiveNoteMeta();
+    }
     if (all || kinds.skills) {
       // Skill edits in another window invalidate the composer selector cache.
       state.notes.skillOptionsLoaded = false;
@@ -3303,15 +3322,11 @@
     if (els.filesRefresh) els.filesRefresh.hidden = next !== 'files';
     if (next === 'notes') {
       void loadNotes();
-      // PT-15 §4.4: the panel was hidden while another tab was active, so its
-      // measured width is only valid after the next layout pass. Widen the
-      // sidebar first when the window has room, so the default notes tab opens
-      // chat + graph side by side instead of starting in the drawer.
+      // The composed panes were hidden while another tab was active; the
+      // composer/attachment layout only measures correctly after the next frame.
       requestAnimationFrame(function () {
-        ensureNotesGraphRoom();
-        applyNotesGraphLayout(false);
         renderNoteAttachments();
-        ensureNotesGraphMounted();
+        resizeNotesInput();
       });
     }
     if (next === 'graph') void loadGraph();
@@ -3323,6 +3338,47 @@
     setFilesPaneVisible(true);
     setSidebarPanel('notes');
     renderNotesSelection();
+    // PT-20: below 900px the stylesheet hides the whole sidebar. A menu action
+    // then looks like it did nothing even though the note was created, so the
+    // hidden panel must announce itself (the layout itself stays unchanged).
+    if (window.innerWidth <= 900) {
+      showToast(t('notesNarrowWindowHint'));
+      if (els.notesStatus) setText(els.notesStatus, t('notesNarrowWindowHint'));
+    }
+  }
+
+  /* PT-20: every compare-menu action must end with a visible, focused
+   * conversation surface — creating a node is never enough on its own. */
+  function focusNotesComposer() {
+    openNotesPanel();
+    if (!els.notesInput) return;
+    try { els.notesInput.focus(); } catch (_) { /* focus is best-effort */ }
+    scrollNotesChat();
+  }
+
+  /* PT-20: single guarded wrapper for the compare-menu actions. Each action may
+   * be async; a thrown rejection or synchronous error becomes a visible notice
+   * (the menu closes first, so nothing else can report it). */
+  function runMenuAction(label, action) {
+    let pending;
+    try {
+      pending = action();
+    } catch (error) {
+      showNotice(tVar('notesMenuActionFailed', {
+        action: String(label || ''),
+        msg: String((error && error.message) || error),
+      }), 'error');
+      return Promise.resolve(false);
+    }
+    return Promise.resolve(pending).then(function (ok) {
+      return ok !== false;
+    }).catch(function (error) {
+      showNotice(tVar('notesMenuActionFailed', {
+        action: String(label || ''),
+        msg: String((error && error.message) || error),
+      }), 'error');
+      return false;
+    });
   }
 
   function noteSeedFromSelection(detail) {
@@ -3381,7 +3437,13 @@
 
   async function createNoteChild(seed) {
     const activeRoot = state.notes.activeRootId || (state.notes.detail && state.notes.detail.id) || '';
-    if (!activeRoot) return createNoteRoot(seed);
+    if (!activeRoot) {
+      // A quick mark with no active parent is still useful, but the fallback to
+      // a new root note must be visible (the user asked for a child).
+      addNoteNotice('info', t('notesQuickMarkNoParent'));
+      showToast(t('notesQuickMarkNoParent'));
+      return createNoteRoot(seed);
+    }
     // PT-10 M15: no explicit title either; the Host derives the child title from
     // `edge.payload.quote`/`text` (or its default node title).
     const note = await createNote({
@@ -3400,7 +3462,6 @@
       state.notes.loaded = false;
       state.notes.graphMeta = {};
       syncNotesGraphMeta();
-      mountNotesGraph();
       setText(els.notesNodeTitle, t('notesNeedDoc'));
       setText(els.notesStatus, '');
       return;
@@ -3414,13 +3475,12 @@
       state.notes.roots = (data && data.roots) || [];
       state.notes.loaded = true;
       state.notes.graphMeta = noteGraphMetaFromRoots(state.notes.roots);
-      mountNotesGraph();
       syncNotesGraphMeta();
       syncNotesGraphSelection();
       if (!state.notes.activeId && state.notes.roots.length) {
-        // PT-12 §2: do NOT auto-open the first root any more. The compact graph
-        // is the selection surface; the chat area keeps its "select a node"
-        // hint until the user picks a node in the graph.
+        // PT-12 §2: do NOT auto-open the first root. The graph tab is the
+        // selection surface; the chat area keeps its "select a node" hint until
+        // the user picks a node in the graph (or uses a menu action).
         setText(els.notesNodeTitle, t('notesSelectNode'));
       }
       setText(els.notesStatus, state.notes.roots.length
@@ -3428,97 +3488,28 @@
         : t('notesEmpty'));
     } catch (error) {
       setText(els.notesStatus, String((error && error.message) || error));
-      setText(els.notesGraphStatus, String((error && error.message) || error));
     }
   }
 
   /* ==========================================================================
-   * PT-15 §4.4: notes graph panel — chat and graph side by side.
+   * PT-20: note-graph wiring — the full "图" tab is the only in-window graph.
    *
-   * The graph surface is window.PTGraphConsole (graph-ops, mode:'compact'); the
-   * workbench owns the panel geometry (drag 320-520px, collapse, localStorage
-   * `pt.notesGraphWidth`), the narrow-pane drawer fallback, the toolbar and the
-   * `pt-graph-changed` refresh. When graph-console.js is absent the historical
-   * PTGraphView compact mount is kept as the degraded surface (the toolbar's
-   * create-node / create-edge buttons disable clearly instead of throwing).
-   *
-   * The full "图" tab still mounts PTGraphView in full mode; the two surfaces
-   * read the same Host graph and never share component state.
+   * The historical side-by-side compact graph (PTGraphConsole in the notes pane)
+   * was removed: it read the Host graph independently and could not stay in sync
+   * after mutations in the full graph tab. What remains here:
+   *   - the derived note metadata map (tombstone/title guard) fed to PTGraphView;
+   *   - the cross-surface change bus (pt-graph-changed + BroadcastChannel);
+   *   - the graph tab refresh used by graph mutations, turns and window focus.
    * ========================================================================== */
 
-  var NOTES_GRAPH_LIVE_THROTTLE_MS = 500;
   var NOTES_GRAPH_TURN_REFRESH_MS = 800;
-  var NOTES_GRAPH_WIDTH_KEY = 'pt.notesGraphWidth';
-  var NOTES_GRAPH_COLLAPSED_KEY = 'pt.notesGraphCollapsed';
-  var NOTES_GRAPH_WIDTH_DEFAULT = 360;
-  var NOTES_GRAPH_WIDTH_MIN = 320;
-  var NOTES_GRAPH_WIDTH_MAX = 520;
-  /* Below (panel width + this chat floor) the graph becomes an overlay drawer
-   * instead of taking width from the chat; <900px windows hide the whole
-   * sidebar (workbench.css) and always use the drawer. */
-  var NOTES_GRAPH_CHAT_MIN_PX = 340;
+  /* PT-20 (S6): graph_* tool calls write the Host graph during the turn; one
+   * debounced refresh per burst keeps the open graph tab in step without a
+   * per-frame redraw. */
+  var NOTES_GRAPH_TOOL_REFRESH_MS = 700;
 
   function notesRefs() {
     return window.PTNotesRefs || null;
-  }
-
-  function graphConsoleHost() {
-    return window.PTGraphConsole && typeof window.PTGraphConsole.mount === 'function'
-      ? window.PTGraphConsole
-      : null;
-  }
-
-  function clampNotesGraphWidth(value) {
-    var width = Math.round(Number(value));
-    if (!Number.isFinite(width)) return NOTES_GRAPH_WIDTH_DEFAULT;
-    return Math.max(NOTES_GRAPH_WIDTH_MIN, Math.min(NOTES_GRAPH_WIDTH_MAX, width));
-  }
-
-  function readNotesGraphWidth() {
-    try {
-      var raw = window.localStorage.getItem(NOTES_GRAPH_WIDTH_KEY);
-      if (raw !== null && raw !== undefined && String(raw).trim() !== '') {
-        return clampNotesGraphWidth(Number(raw));
-      }
-    } catch (_) { /* private mode / storage disabled */ }
-    return NOTES_GRAPH_WIDTH_DEFAULT;
-  }
-
-  function persistNotesGraphWidth(width) {
-    try {
-      window.localStorage.setItem(NOTES_GRAPH_WIDTH_KEY, String(clampNotesGraphWidth(width)));
-    } catch (_) { /* ignore */ }
-  }
-
-  /** null = auto (no explicit user choice yet). */
-  function readNotesGraphCollapsed() {
-    try {
-      var raw = window.localStorage.getItem(NOTES_GRAPH_COLLAPSED_KEY);
-      if (raw === '1') return true;
-      if (raw === '0') return false;
-    } catch (_) { /* ignore */ }
-    return null;
-  }
-
-  function persistNotesGraphCollapsed(collapsed) {
-    try {
-      window.localStorage.setItem(NOTES_GRAPH_COLLAPSED_KEY, collapsed ? '1' : '0');
-    } catch (_) { /* ignore */ }
-  }
-
-  /* Empty/degraded pane state. The refresh button stays usable: pressing it
-   * re-runs loadNotes()+mount, so a transient module failure is recoverable. */
-  function notesGraphEmpty(text) {
-    if (els.notesGraph) {
-      els.notesGraph.textContent = '';
-      if (text) {
-        const empty = document.createElement('div');
-        empty.className = 'notes-graph-empty';
-        empty.textContent = String(text);
-        els.notesGraph.appendChild(empty);
-      }
-    }
-    setText(els.notesGraphStatus, text || '');
   }
 
   /* GET /notes?includeDeleted=1 roots -> {noteId: {archived, deleted, ...}}. */
@@ -3563,87 +3554,37 @@
     return Boolean(key && meta && meta[key] && meta[key].deleted);
   }
 
-  /* PTGraphView accepts the derived note metadata; PTGraphConsole reads the
-   * export itself, so only the full/fallback views are fed here. */
+  /* PTGraphView accepts the derived note metadata (titles/tombstones/states). */
   function syncNotesGraphMeta() {
-    const meta = state.notes.graphMeta || {};
-    [state.notes.graphView, state.graphView].forEach(function (view) {
-      if (!view || typeof view.setNoteMeta !== 'function') return;
-      try { view.setNoteMeta(meta); } catch (_) { /* module disposed */ }
-    });
+    const view = state.graphView;
+    if (!view || typeof view.setNoteMeta !== 'function') return;
+    try { view.setNoteMeta(state.notes.graphMeta || {}); } catch (_) { /* module disposed */ }
   }
 
   function syncNotesGraphSelection() {
-    const active = state.notes.activeId || '';
-    [state.notes.graphView, state.graphView].forEach(function (view) {
-      if (!view || typeof view.setCurrent !== 'function') return;
-      try { view.setCurrent(active); } catch (_) { /* module disposed */ }
-    });
-    const consoleView = state.notes.graphConsole;
-    if (consoleView && typeof consoleView.selectNode === 'function') {
-      try { consoleView.selectNode(active); } catch (_) { /* module disposed */ }
-    }
+    const view = state.graphView;
+    if (!view || typeof view.setCurrent !== 'function') return;
+    try { view.setCurrent(state.notes.activeId || ''); } catch (_) { /* module disposed */ }
   }
 
-  function applyNotesGraphLive(status) {
-    state.notes.graphLiveStatus = status || null;
-    const view = state.notes.graphView;
-    if (view && typeof view.setLiveStatus === 'function') {
-      try { view.setLiveStatus(status || null); } catch (_) { /* module disposed */ }
-    }
-    const consoleView = state.notes.graphConsole;
-    if (consoleView && typeof consoleView.setLiveStatus === 'function') {
-      try { consoleView.setLiveStatus(status || null); } catch (_) { /* module disposed */ }
-    }
+  /* PT-20 (S6): a live turn that calls graph_* tools writes the Host graph
+   * before the turn ends. One debounced refresh per burst keeps an open "图" tab
+   * in step; the turn-end / done.graphSync paths do the authoritative refresh. */
+  function graphToolName(name) {
+    return /graph|graph_patch|graph_patch_apply/.test(String(name || ''));
   }
 
-  /* Map the live turn to the graph badge kind (thinking|running|waiting|done). */
-  function noteGraphLiveKind(live) {
-    if (!live) return 'waiting';
-    const todos = Array.isArray(live.todos) ? live.todos : [];
-    for (let index = 0; index < todos.length; index += 1) {
-      if (String((todos[index] && todos[index].status) || '') === 'in_progress') return 'running';
-    }
-    const events = Array.isArray(live.toolEvents) ? live.toolEvents : [];
-    for (let cursor = events.length - 1; cursor >= 0; cursor -= 1) {
-      if (!events[cursor].finished) return 'running';
-    }
-    if (live.replyText) return 'thinking';
-    if (live.reasoning) return 'thinking';
-    if (live.finished) return 'done';
-    return 'waiting';
-  }
-
-  /* Push the live badge at most ~2x/s (leading-edge throttle): streaming deltas
-   * call this dozens of times a second but only the graph badge is rate limited;
-   * the briefing card keeps its own PT-10 cadence. */
-  function syncNotesGraphLive() {
-    const live = state.notes.live;
-    if (!live || live.finished || !state.notes.activeId) {
-      clearNotesGraphLive();
-      return;
-    }
-    if (state.notes.graphLiveTimer) return;
-    applyNotesGraphLive({
-      nodeId: state.notes.activeId,
-      label: noteBriefLiveMain(live),
-      kind: noteGraphLiveKind(live),
-    });
-    state.notes.graphLiveTimer = setTimeout(function () {
-      state.notes.graphLiveTimer = 0;
-    }, NOTES_GRAPH_LIVE_THROTTLE_MS);
-  }
-
-  function clearNotesGraphLive() {
-    if (state.notes.graphLiveTimer) {
-      clearTimeout(state.notes.graphLiveTimer);
-      state.notes.graphLiveTimer = 0;
-    }
-    if (state.notes.graphLiveStatus) applyNotesGraphLive(null);
+  function scheduleNotesGraphToolRefresh() {
+    if (state.notes.graphToolTimer) clearTimeout(state.notes.graphToolTimer);
+    state.notes.graphToolTimer = setTimeout(function () {
+      state.notes.graphToolTimer = 0;
+      if (state.destroyed || state.authFailed) return;
+      refreshNotesGraph();
+      void loadNotes();
+    }, NOTES_GRAPH_TOOL_REFRESH_MS);
   }
 
   function stopNotesGraphTimers() {
-    clearNotesGraphLive();
     if (state.notes.graphTurnTimer) {
       clearTimeout(state.notes.graphTurnTimer);
       state.notes.graphTurnTimer = 0;
@@ -3652,171 +3593,45 @@
       clearTimeout(state.notes.namingTimer);
       state.notes.namingTimer = 0;
     }
-  }
-
-  /* The console is only mounted while the panel is visibly expanded; a layout
-   * pass that flips collapsed→expanded must mint it (it may have been skipped
-   * while the drawer was closed or the pane was still narrow). */
-  function ensureNotesGraphMounted() {
-    if (state.notes.graphCollapsedEffective) return null;
-    if (state.notes.graphConsole || state.notes.graphView) return state.notes.graphConsole || state.notes.graphView;
-    return refreshNotesGraph();
-  }
-
-  /* PTGraphConsole owns its own toolbar; the host toolbar's node/edge entries
-   * only make sense while it is mounted. Expand/refresh/pop-out always work. */
-  function setNotesGraphConsoleButtons(enabled) {
-    [els.notesGraphNew, els.notesGraphEdge].forEach(function (button) {
-      if (!button) return;
-      button.disabled = !enabled;
-      button.title = enabled
-        ? (button === els.notesGraphNew ? t('graphNewNode') : t('graphNewEdge'))
-        : t('graphConsoleUnavailable');
-    });
-  }
-
-  function notesGraphConsoleOptions() {
-    return {
-      docId: state.docId,
-      lang: UI_LANG === 'en' ? 'en' : 'zh-CN',
-      mode: 'compact',
-      storageKey: 'pt.notesGraphConsole',
-      apiBase: graphBase(),
-      onSelectNote: function (nodeId) { onNotesGraphSelect(nodeId); },
-      onRunPrompt: function (payload) { return runGraphPrompt(payload); },
-      onExpand: function () { return expandNotesGraph(); },
-      onPopOut: function () { return openGraphWindow(); },
-      onChanged: function (info) { onGraphConsoleChanged(info); },
-      captureSelection: function () { return beginCaptureSelection(); },
-    };
-  }
-
-  /* Mint (or reuse) the compact graph for the current document. Callers are
-   * idempotent: a second call while mounted is a no-op; a document change
-   * destroys and remounts. */
-  function mountNotesGraph() {
-    if (!els.notesGraph) return null;
-    if (!notesAvailable()) {
-      destroyNotesGraph();
-      notesGraphEmpty(t('notesNeedDoc'));
-      setNotesGraphConsoleButtons(false);
-      return null;
-    }
-    // A collapsed panel has zero width; mounting a canvas/graph module there can
-    // break its layout, so the console is mounted when the panel opens instead.
-    if (state.notes.graphCollapsedEffective) return null;
-    if ((state.notes.graphConsole || state.notes.graphView) && state.notes.graphDocId === state.docId) {
-      return state.notes.graphConsole || state.notes.graphView;
-    }
-    destroyNotesGraph();
-    notesGraphEmpty('');
-    // Primary surface: PT-15 graph console (graph-ops).
-    if (graphConsoleHost()) {
-      try {
-        state.notes.graphConsole = window.PTGraphConsole.mount(els.notesGraph, notesGraphConsoleOptions());
-        state.notes.graphDocId = state.docId;
-        setText(els.notesGraphStatus, '');
-        setNotesGraphConsoleButtons(true);
-        syncNotesGraphSelection();
-        syncNotesGraphLive();
-        return state.notes.graphConsole;
-      } catch (error) {
-        state.notes.graphConsole = null;
-        state.notes.graphDocId = '';
-        const message = String((error && error.message) || error);
-        setText(els.notesGraphStatus, message);
-        showNotice(tVar('notesGraphFailed', { msg: message }), 'error');
-      }
-    }
-    // Degraded fallback: the PT-12 compact PTGraphView (no create-node/edge
-    // toolbar because those actions belong to the console contract).
-    if (!window.PTGraphView || typeof window.PTGraphView.mount !== 'function') {
-      // Both graph modules failed to load: keep the pane honest and the refresh
-      // button functional instead of throwing.
-      notesGraphEmpty(t('graphConsoleUnavailable'));
-      setNotesGraphConsoleButtons(false);
-      return null;
-    }
-    try {
-      state.notes.graphView = window.PTGraphView.mount(els.notesGraph, {
-        docId: state.docId,
-        fetchJson: apiFetch,
-        lang: UI_LANG === 'en' ? 'en' : 'zh-CN',
-        mode: 'compact',
-        live: true,
-        onSelectNode: function (nodeId) { onNotesGraphSelect(nodeId); },
-        // §1.3 menu parity: the compact right-click "在随笔中打开" action is only
-        // rendered when onOpenNote is supplied; it does the same as a click.
-        onOpenNote: function (nodeId) { onNotesGraphSelect(nodeId); },
-        onExpand: function () { expandNotesGraph(); },
-        onMutate: function () { void loadNotes(); },
-        onError: function (error) {
-          const message = String((error && error.message) || error);
-          setText(els.notesGraphStatus, message);
-          showNotice(message, 'error');
-        },
-      });
-      state.notes.graphDocId = state.docId;
-      setText(els.notesGraphStatus, t('graphConsoleUnavailable'));
-      setNotesGraphConsoleButtons(false);
-      syncNotesGraphMeta();
-      syncNotesGraphSelection();
-      syncNotesGraphLive();
-      return state.notes.graphView;
-    } catch (error) {
-      state.notes.graphView = null;
-      state.notes.graphDocId = '';
-      const message = String((error && error.message) || error);
-      notesGraphEmpty(tVar('notesGraphFailed', { msg: message }));
-      setNotesGraphConsoleButtons(false);
-      return null;
+    if (state.notes.graphToolTimer) {
+      clearTimeout(state.notes.graphToolTimer);
+      state.notes.graphToolTimer = 0;
     }
   }
 
-  function destroyNotesGraph() {
-    stopNotesGraphTimers();
-    state.notes.graphLiveStatus = null;
-    if (state.notes.graphConsole) {
-      try { state.notes.graphConsole.destroy(); } catch (_) { /* module already disposed */ }
-      state.notes.graphConsole = null;
-    }
-    if (state.notes.graphView) {
-      try { state.notes.graphView.destroy(); } catch (_) { /* module already disposed */ }
-      state.notes.graphView = null;
-    }
-    state.notes.graphDocId = '';
-    if (els.notesGraph) els.notesGraph.textContent = '';
-  }
-
-  /* Toolbar ⟳ / post-mutation / turn-end refresh: remounts if needed, then
-   * re-reads the whole graph (never a single node, so a node switch during a
-   * delayed refresh cannot target the wrong note). */
+  /* Toolbar ⟳ / post-mutation / turn-end / focus refresh: re-read the whole graph
+   * through the mounted full PTGraphView (never a single node, so a node switch
+   * during a delayed refresh cannot target the wrong note). The graph tab is
+   * mounted lazily by setSidebarPanel('graph'); before that this is a no-op. */
   function refreshNotesGraph() {
-    const view = mountNotesGraph();
+    const view = state.graphView;
     if (!view || typeof view.refresh !== 'function') return;
+    if (state.graphViewDocId !== state.docId) return;
     try {
       const result = view.refresh();
       if (result && typeof result.catch === 'function') {
         result.catch(function (error) {
-          setText(els.notesGraphStatus, String((error && error.message) || error));
+          setText(els.graphSummary, String((error && error.message) || error));
         });
       }
     } catch (error) {
-      setText(els.notesGraphStatus, String((error && error.message) || error));
+      setText(els.graphSummary, String((error && error.message) || error));
     }
   }
 
-  /* Compact "展开图谱": the same destination the module's own expand button
-   * calls through onExpand. Returning true marks the action as handled so the
-   * console does not also run its local expand fallback. */
+  /* "展开图谱" / "show the graph here": the one navigation destination that the
+   * removed side-by-side panel used to offer (its expand button called this
+   * through onExpand). Kept as the host contract for any graph surface that
+   * wants to hand the user to the independent graph tab; returns true so the
+   * caller can treat the action as handled. */
   function expandNotesGraph() {
     setFilesPaneVisible(true);
     setSidebarPanel('graph');
     return true;
   }
 
-  /* Pop the graph into its own window (graph-ops graph-window.html). The console
-   * calls onPopOut first, so the URL/feature policy lives in one place. */
+  /* Pop the graph into its own window (graph-ops graph-window.html). The graph
+   * tab toolbar and the console's onPopOut share this single URL/feature policy. */
   function openGraphWindow() {
     if (!state.docId) {
       showNotice(t('graphNeedDoc'), 'error');
@@ -3838,218 +3653,89 @@
       opened = null;
     }
     if (!opened) {
+      // Popup blocked: the warning alone leaves the user nowhere, so fall back to
+      // the in-window graph tab (the same expand semantics as before).
       showNotice(t('graphPopOutBlocked'), 'warn');
+      expandNotesGraph();
       return false;
     }
     return true;
   }
 
-  function setNotesGraphCollapsed(collapsed, persist) {
-    state.notes.graphCollapsed = Boolean(collapsed);
-    if (persist) persistNotesGraphCollapsed(state.notes.graphCollapsed);
-    if (!state.notes.graphCollapsed) {
-      // Widen the sidebar first when the window has room, so the freshly opened
-      // panel can be side-by-side instead of falling straight into drawer mode.
-      ensureNotesGraphRoom();
-      applyNotesGraphLayout(false);
-      refreshNotesGraph();
-      return;
-    }
-    applyNotesGraphLayout(false);
-  }
-
-  /**
-   * Apply the panel geometry: persisted width clamped to 320-520, narrow panes
-   * switch to the overlay drawer, collapsed panes release the flex space.
-   * `persist` writes the resolved width only when the user changed it.
-   */
-  function applyNotesGraphLayout(persist) {
-    const pane = els.notesPanel;
-    const panel = els.notesGraphPane;
-    const split = els.notesSplit;
-    if (!split || !panel) return;
-    const paneWidth = pane ? Number(pane.clientWidth) || 0 : 0;
-    let width = clampNotesGraphWidth(state.notes.graphWidth || readNotesGraphWidth());
-    // Drawer mode: a narrow window, or a pane that cannot fit the panel plus a
-    // usable chat column. The graph then floats over the chat instead of
-    // squeezing it. The 8px tolerance absorbs the pane border/rounding.
-    const narrow = (window.innerWidth < 900)
-      || (paneWidth > 0 && paneWidth + 8 < width + NOTES_GRAPH_CHAT_MIN_PX);
-    state.notes.graphNarrow = narrow;
-    let collapsed = state.notes.graphCollapsed;
-    if (collapsed === null) collapsed = readNotesGraphCollapsed();
-    if (collapsed === null) collapsed = narrow;
-    state.notes.graphCollapsedEffective = Boolean(collapsed);
-    if (!narrow && paneWidth > 0) {
-      // Keep the chat usable: never let the panel take more than the pane minus
-      // a minimum chat column (the drawer mode above handles narrower panes).
-      width = Math.min(width, Math.max(NOTES_GRAPH_WIDTH_MIN, paneWidth - NOTES_GRAPH_CHAT_MIN_PX));
-    }
-    state.notes.graphWidth = width;
-    split.setAttribute('data-collapsed', state.notes.graphCollapsedEffective ? 'true' : 'false');
-    split.setAttribute('data-narrow', narrow ? 'true' : 'false');
-    panel.setAttribute('data-collapsed', state.notes.graphCollapsedEffective ? 'true' : 'false');
-    try { split.style.setProperty('--pt-notes-graph-w', width + 'px'); } catch (_) { /* ignore */ }
-    if (els.notesGraphToggle) {
-      els.notesGraphToggle.setAttribute('aria-expanded', state.notes.graphCollapsedEffective ? 'false' : 'true');
-      els.notesGraphToggle.classList.toggle('active', !state.notes.graphCollapsedEffective);
-    }
-    if (persist) {
-      persistNotesGraphWidth(width);
-      persistNotesGraphCollapsed(state.notes.graphCollapsedEffective);
-    }
-  }
-
-  /**
-   * Expanding the panel in a normal-width pane must not squeeze the chat to a
-   * sliver: widen the whole sidebar once when the graph + chat do not fit.
-   */
-  function ensureNotesGraphRoom() {
-    // Only an explicit user collapse opts out; the "auto" state (null) and the
-    // persisted-expanded state both want the side-by-side layout when possible.
-    if (state.notes.graphCollapsed === true) return;
-    const pane = els.notesPanel;
-    if (!pane || pane.hidden) return;
-    // A window narrower than this cannot host two columns at all; the drawer
-    // mode is the honest layout there.
-    if (window.innerWidth < 1000) return;
-    const paneWidth = Number(pane.clientWidth) || 0;
-    if (!paneWidth) return;
-    const width = clampNotesGraphWidth(state.notes.graphWidth || readNotesGraphWidth());
-    const need = width + NOTES_GRAPH_CHAT_MIN_PX;
-    if (paneWidth >= need) return;
-    const maxSidebar = Math.min(SIDEBAR_MAX_WIDTH, Math.max(320, Math.round(window.innerWidth * 0.62)));
-    const next = Math.min(maxSidebar, Math.max(state.sidebarWidth, need));
-    if (next <= state.sidebarWidth) return;
-    state.sidebarWidth = next;
-    applySidebarWidth();
-    queueViewerSave({ sidebarWidth: next });
-    // The sidebar width animates for 220ms; re-measure once the transition has
-    // settled, otherwise the panel briefly decides "drawer" against the old
-    // width and never revisits the decision.
-    requestAnimationFrame(function () {
-      applyNotesGraphLayout(false);
-      ensureNotesGraphMounted();
-    });
-    if (state.notes.graphRoomTimer) clearTimeout(state.notes.graphRoomTimer);
-    state.notes.graphRoomTimer = setTimeout(function () {
-      state.notes.graphRoomTimer = 0;
-      applyNotesGraphLayout(false);
-      ensureNotesGraphMounted();
-    }, 280);
-  }
-
-  /* Host-side toolbar + draggable resizer for the graph panel. */
-  function wireNotesGraphPanel() {
-    if (els.notesGraphToggle) {
-      els.notesGraphToggle.addEventListener('click', function () {
-        setNotesGraphCollapsed(!state.notes.graphCollapsedEffective, true);
-      });
-    }
-    if (els.notesGraphCollapse) {
-      els.notesGraphCollapse.addEventListener('click', function () { setNotesGraphCollapsed(true, true); });
-    }
-    const consoleView = function () { return state.notes.graphConsole; };
-    const invokeConsole = function (name) {
-      const view = consoleView();
-      if (!view || typeof view[name] !== 'function') {
-        showNotice(t('graphConsoleUnavailable'), 'warn');
-        return;
-      }
-      try { view[name](); } catch (error) {
-        showNotice(String((error && error.message) || error), 'error');
-      }
-    };
-    if (els.notesGraphNew) {
-      els.notesGraphNew.addEventListener('click', function () { invokeConsole('openCreateNode'); });
-    }
-    if (els.notesGraphEdge) {
-      els.notesGraphEdge.addEventListener('click', function () { invokeConsole('openCreateEdge'); });
-    }
-    if (els.notesGraphPopout) {
-      els.notesGraphPopout.addEventListener('click', function () { openGraphWindow(); });
-    }
-    if (els.notesGraphResizer) {
-      const handle = els.notesGraphResizer;
-      handle.setAttribute('title', t('graphWidthResizeTitle') + '（' + t('graphWidthResizeReset') + '）');
-      handle.setAttribute('aria-label', t('graphWidthResizeTitle'));
-      let dragging = false;
-      const setFromX = function (clientX) {
-        const pane = els.notesPanel;
-        if (!pane) return;
-        const rect = pane.getBoundingClientRect();
-        const width = clampNotesGraphWidth(rect.right - Number(clientX));
-        state.notes.graphWidth = width;
-        if (els.notesSplit) els.notesSplit.style.setProperty('--pt-notes-graph-w', width + 'px');
-      };
-      handle.addEventListener('pointerdown', function (event) {
-        dragging = true;
-        if (els.notesSplit) els.notesSplit.classList.add('resizing-graph');
-        try { handle.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
-        event.preventDefault();
-      });
-      handle.addEventListener('pointermove', function (event) {
-        if (!dragging) return;
-        setFromX(event.clientX);
-      });
-      const stop = function () {
-        if (!dragging) return;
-        dragging = false;
-        if (els.notesSplit) els.notesSplit.classList.remove('resizing-graph');
-        persistNotesGraphWidth(state.notes.graphWidth);
-        // A wider panel may need a wider sidebar to keep the chat usable.
-        ensureNotesGraphRoom();
-        applyNotesGraphLayout(false);
-      };
-      handle.addEventListener('pointerup', stop);
-      handle.addEventListener('pointercancel', stop);
-      handle.addEventListener('lostpointercapture', stop);
-      handle.addEventListener('dblclick', function () {
-        state.notes.graphWidth = NOTES_GRAPH_WIDTH_DEFAULT;
-        applyNotesGraphLayout(true);
-      });
-      handle.addEventListener('keydown', function (event) {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home') return;
-        event.preventDefault();
-        if (event.key === 'Home') state.notes.graphWidth = NOTES_GRAPH_WIDTH_DEFAULT;
-        else state.notes.graphWidth = clampNotesGraphWidth(state.notes.graphWidth + (event.key === 'ArrowLeft' ? 24 : -24));
-        ensureNotesGraphRoom();
-        applyNotesGraphLayout(true);
-      });
-    }
-  }
-
-  /* PTGraphConsole.onRunPrompt: open the note it created, then stream through
-   * the normal composer pipeline (single source of truth for chat). */
+  /* PTGraphConsole.onRunPrompt (retained for API compatibility): open the note it
+   * created, then stream through the normal composer pipeline (single source of
+   * truth for chat). Every failure is visible: the graph surface never gets a
+   * silent false back. */
   async function runGraphPrompt(payload) {
     const noteId = String((payload && payload.noteId) || '').trim();
     const prompt = String((payload && payload.prompt) || '').trim();
-    if (!noteId || !prompt) return;
+    if (!noteId || !prompt) {
+      showNotice(t('graphPromptMissing'), 'error');
+      return false;
+    }
     openNotesPanel();
-    if (noteId !== state.notes.activeId) await openNote(noteId);
-    if (state.notes.activeId !== noteId) return;
+    if (noteId !== state.notes.activeId) {
+      const opened = await openNote(noteId);
+      if (!opened) {
+        showNotice(t('graphPromptOpenFailed'), 'error');
+        return false;
+      }
+    }
+    if (state.notes.activeId !== noteId) {
+      showNotice(t('graphPromptOpenFailed'), 'error');
+      return false;
+    }
     await sendNoteMessage(prompt);
     refreshNotesGraph();
+    return true;
   }
 
-  /* PTGraphConsole.onChanged: the module already dispatched pt-graph-changed
-   * (which refreshes the list); here we keep the open note's title/badges and
-   * the full graph tab in step. */
-  function onGraphConsoleChanged() {
-    if (state.sidebarPanel === 'graph') void loadGraph();
-    if (state.notes.activeId) void refreshActiveNoteMeta();
+  /* PT-20 (S2): a remote graph change carries the new node title in the derived
+   * metadata map; converge the open conversation header without waiting for the
+   * note-detail round trip. A tombstone is left to refreshActiveNoteMeta(), which
+   * resets the whole panel. */
+  function syncGraphTitleFromMeta() {
+    const noteId = state.notes.activeId;
+    if (!noteId || !state.notes.detail) return;
+    const meta = state.notes.graphMeta && state.notes.graphMeta[noteId];
+    if (!meta || meta.deleted) return;
+    if (meta.title && meta.title !== state.notes.detail.title) {
+      state.notes.detail.title = meta.title;
+      updateNotesNodeTitle(state.notes.detail, null);
+    }
   }
 
-  /* One listener for every producer (console, graph window, other windows). */
+  /* One listener for every producer (graph window, another workbench window,
+   * graph-console in a popped-out window). Own dispatches are already refreshed
+   * by the producer and are ignored to avoid a redundant round trip. */
   function onGraphChangedEvent(event) {
     const detail = (event && event.detail) || {};
-    // Our own dispatch after a workbench-side create: already refreshed.
+    // Our own dispatch after a workbench-side change: already refreshed locally.
     if (detail.source === 'workbench') return;
     if (detail.docId && String(detail.docId) !== String(state.docId || '')) return;
-    void loadNotes();
+    void loadNotes().then(syncGraphTitleFromMeta);
     refreshNotesGraph();
-    if (state.sidebarPanel === 'graph') void loadGraph();
+    // A mutation can delete/restore the open note; the includeDeleted detail
+    // refresh either updates the title or resets the chat panel (S3).
     if (state.notes.activeId) void refreshActiveNoteMeta();
+  }
+
+  /* PT-20 (S2): after the side-by-side graph console was removed the workbench no
+   * longer has a console instance listening on the shared BroadcastChannel, so
+   * the window subscribes itself: a mutation in the popped-out graph window (or
+   * another workbench) still converges the notes list, the open title and the
+   * graph tab. Re-posting is intentionally NOT done here (loop guard). */
+  function wireGraphBroadcast() {
+    const channel = graphBroadcast();
+    if (!channel || typeof channel.addEventListener !== 'function') return;
+    channel.addEventListener('message', function (event) {
+      const data = event && event.data;
+      if (!data || data.type !== 'changed') return;
+      if (data.docId && String(data.docId) !== String(state.docId || '')) return;
+      onGraphChangedEvent({
+        detail: { docId: data.docId, reason: String(data.reason || 'remote-sync'), remote: true },
+      });
+    });
   }
 
   /* Workbench-side graph changes (the "新建随笔" buttons create nodes without
@@ -4080,15 +3766,68 @@
     } catch (_) { /* channel closed */ }
   }
 
+  /* PT-20 (S3): converge the chat panel after the open note was deleted from
+   * another surface (graph tab removeNode, popped-out graph window, another
+   * workbench, or a turn whose graphSync reported `skipped: 'deleted'`). The
+   * transcript must stop looking interactive: clear it, disable the composer and
+   * point at the graph restore path. */
+  function resetDeletedActiveNote() {
+    const noteId = state.notes.activeId;
+    if (!noteId) return;
+    if (state.notes.abort) {
+      try { state.notes.abort.abort(); } catch (_) { /* ignore */ }
+      state.notes.abort = null;
+    }
+    state.notes.activeId = '';
+    state.notes.activeRootId = '';
+    state.notes.detail = null;
+    state.notes.harnessUrl = '';
+    state.notes.live = null;
+    state.notes.mode = 'chat';
+    state.notes.skillSelection = null;
+    state.notes.attachments = [];
+    setNoteStreaming(false);
+    clearLiveBriefHost();
+    resetNotesInput();
+    resetNotesFileMemory();
+    renderNoteAttachments();
+    syncNoteModeUi();
+    if (els.notesChatLog) els.notesChatLog.textContent = '';
+    if (els.notesInput) els.notesInput.disabled = true;
+    if (els.notesSend) els.notesSend.disabled = true;
+    if (els.notesStop) els.notesStop.hidden = true;
+    clearNotesSelection();
+    if (els.notesNodeTitle) setText(els.notesNodeTitle, t('notesDeletedActiveTitle'));
+    setText(els.notesStatus, t('notesDeletedActiveHint'));
+    addNoteNotice('warn', t('notesDeletedActiveHint'));
+    showNotice(t('notesDeletedActiveHint'), 'warn');
+    // Drop the tombstone highlight from the graph surfaces; the node stays in the
+    // metadata map so the graph can still show/restore it.
+    mergeNoteGraphMeta({ id: noteId, deleted: true });
+    syncNotesGraphMeta();
+    syncNotesGraphSelection();
+  }
+
   /* Lightweight detail refresh: titles/attachments/metadata only — never the
-   * transcript, so a graph event during a live turn cannot destroy the stream. */
+   * transcript, so a graph event during a live turn cannot destroy the stream.
+   * PT-20 (S3): includeDeleted=1 is required here: a tombstoned note is only
+   * readable with it, and a deleted active note must reset the chat panel
+   * instead of leaving the stale transcript interactive. */
   async function refreshActiveNoteMeta() {
     const noteId = state.notes.activeId;
     if (!noteId) return;
     try {
-      const data = await apiFetch(notesBase() + '/' + encodeURIComponent(noteId));
+      const data = await apiFetch(notesBase() + '/' + encodeURIComponent(noteId) + '?includeDeleted=1');
       const note = data && data.note;
-      if (!note || state.notes.activeId !== noteId) return;
+      if (state.notes.activeId !== noteId) return;
+      if (!note) {
+        resetDeletedActiveNote();
+        return;
+      }
+      if (note.deleted) {
+        resetDeletedActiveNote();
+        return;
+      }
       state.notes.detail = note;
       mergeNoteGraphMeta(note);
       updateNotesNodeTitle(note, data.session);
@@ -4111,7 +3850,13 @@
         state.notes.fileMemoryNoteId = noteId;
         renderNotesFileMemory();
       }
-    } catch (_) { /* best effort: the graph event must not disturb the chat */ }
+    } catch (error) {
+      if (state.notes.activeId !== noteId) return;
+      // A 404 without a tombstone body means the note is gone for good; any other
+      // failure must stay visible instead of being swallowed.
+      if (error && error.status === 404) resetDeletedActiveNote();
+      else addNoteNotice('warn', tVar('notesOpenFailed', { msg: String((error && error.message) || error) }));
+    }
   }
 
   /* ------------------------------------------- PT-15 §4.4: quote capture mode */
@@ -4155,8 +3900,10 @@
     if (!id) return;
     if (noteDeletedInMeta(id)) {
       // Never open a tombstone (detail 404s); the hint points at recovery.
-      addNoteNotice('warn', t('notesNodeDeleted'));
-      setText(els.notesGraphStatus, t('notesNodeDeleted'));
+      const message = t('notesNodeDeleted');
+      addNoteNotice('warn', message);
+      setText(els.notesStatus, message);
+      showNotice(message, 'warn');
       return;
     }
     if (id === state.notes.activeId) {
@@ -4169,7 +3916,10 @@
   }
 
   /* The Host writes the turn's workScene just after the stream ends; refresh the
-   * graph shortly after so the node metadata/badges match the host state. */
+   * graph shortly after so the node metadata/badges match the host state.
+   * PT-20 (S4): the turn ended because of THIS window, so the change must also be
+   * broadcast: the popped-out graph window and other workbenches would otherwise
+   * keep showing pre-turn node metadata. */
   function scheduleNotesGraphTurnRefresh() {
     if (state.notes.graphTurnTimer) clearTimeout(state.notes.graphTurnTimer);
     state.notes.graphTurnTimer = setTimeout(function () {
@@ -4177,7 +3927,32 @@
       if (state.destroyed || state.authFailed) return;
       refreshNotesGraph();
       void loadNotes();
+      notifyGraphChanged('turn-end');
+      if (state.notes.activeId) void refreshActiveNoteMeta();
     }, NOTES_GRAPH_TURN_REFRESH_MS);
+  }
+
+  /* PT-20 (S5): the Host reports the authoritative post-turn graph sync in the
+   * `done` frame as `graphSync: {ok, attempts, skipped?, error?}`. On success the
+   * graph/metadata refresh can run immediately instead of waiting for the 800ms
+   * turn timer; `skipped:'deleted'` means the open note vanished (S3 reset); a
+   * failed sync must stay visible instead of being dropped. */
+  function applyGraphSyncResult(sync) {
+    if (!sync || typeof sync !== 'object') return;
+    if (sync.ok) {
+      if (sync.skipped === 'deleted') {
+        addNoteNotice('warn', t('noteGraphSyncDeleted'));
+        if (state.notes.activeId) void refreshActiveNoteMeta();
+        return;
+      }
+      refreshNotesGraph();
+      void loadNotes().then(syncGraphTitleFromMeta);
+      notifyGraphChanged('turn-end-graph-sync');
+      return;
+    }
+    const message = String(sync.error || sync.skipped || t('notesFailed'));
+    addNoteNotice('warn', tVar('noteGraphSyncFailed', { msg: message }));
+    showNotice(tVar('noteGraphSyncFailed', { msg: message }), 'warn');
   }
 
   /* ------------------------------------------------------------------------
@@ -4213,7 +3988,6 @@
       if (state.destroyed || state.authFailed) return;
       void loadNotes();
       refreshNotesGraph();
-      if (state.sidebarPanel === 'graph') void loadGraph();
     }, 250);
   }
 
@@ -5470,8 +5244,6 @@
     current.brief.setHead('running', noteBriefLiveMain(current), noteBriefMetaText(Date.now() - current.startedAt, current.toolCount));
     current.brief.setIdea(current.ideaText);
     current.brief.setNext(noteBriefNextLine(current.todos));
-    // PT-12 §2: mirror the live turn onto the compact graph node (throttled).
-    syncNotesGraphLive();
   }
 
   /* The todo dock calls this after every snapshot (next-step line sync). */
@@ -5567,8 +5339,6 @@
     state.notes.live = live;
     clearNoteTodoDock();
     ensureLiveTurn();
-    // PT-12 §2: a fresh turn starts on the active node immediately (waiting).
-    syncNotesGraphLive();
     return live;
   }
 
@@ -5638,6 +5408,9 @@
     const parsed = noteParseArguments(event.arguments);
     const callId = String(event.callId || '');
     live.toolCount += 1;
+    // PT-20 (S6): graph_* tools write the Host graph during the turn; refresh the
+    // open graph tab (debounced) so the mutation is visible before turn-end.
+    if (graphToolName(name)) scheduleNotesGraphToolRefresh();
     let handle = null;
     if (name === 'todo_write') {
       // H3 fallback: the tool arguments already carry the full plan.
@@ -5673,6 +5446,8 @@
     if (info) {
       live.brief.applyResult(info.handle, result);
       info.finished = true;
+      // PT-20 (S6): the graph patch landed on the Host with the tool result.
+      if (!event.isError && graphToolName(info.name)) scheduleNotesGraphToolRefresh();
       if (info.name === 'present' && !event.isError) {
         notePresentFiles(info.parsed).forEach(function (file) { live.files.set(file.path, file); });
       }
@@ -5757,9 +5532,8 @@
       }
     }
     clearLiveBriefHost();
-    // PT-12 §2: the turn no longer runs on the node; clear its live badge and
-    // refresh the graph shortly after the Host has written the turn workScene.
-    clearNotesGraphLive();
+    // The turn no longer runs on the node; refresh the graph shortly after the
+    // Host has written the turn workScene (and broadcast it: S4).
     scheduleNotesGraphTurnRefresh();
   }
 
@@ -5783,11 +5557,9 @@
         // for a clean turn): update the detached/original node only, no append.
         live.brief.finish(noteBriefFinalStatus(kind), Math.max(0, Date.now() - live.startedAt), live.toolCount);
       }
-      clearNotesGraphLive();
       return;
     }
     // No live turn: keep the existing notice path.
-    clearNotesGraphLive();
     const notice = timeout
       ? t('noteStatusTimeout')
       : t('noteErrorPrefix') + (message || t('notesFailed'));
@@ -5841,7 +5613,9 @@
         handleLiveError(event);
         break;
       case 'done':
-        // Usage stays hidden; the stream close is the only signal.
+        // PT-20 (S5): the stream close carries the post-turn graph sync result;
+        // usage stays hidden.
+        applyGraphSyncResult(event.graphSync);
         break;
       default:
         // request-header / user-message / accepted / session / graph-context /
@@ -6148,11 +5922,29 @@
   }
 
   async function openNote(noteId) {
-    if (!notesAvailable() || !noteId) return false;
+    if (!notesAvailable()) {
+      showNotice(t('notesNeedDoc'), 'error');
+      return false;
+    }
+    if (!noteId) {
+      showNotice(t('notesNeedActive'), 'warn');
+      return false;
+    }
+    // A known tombstone would 404 below; report the recovery path instead.
+    if (noteDeletedInMeta(noteId)) {
+      const message = t('notesNodeDeleted');
+      addNoteNotice('warn', message);
+      showNotice(message, 'warn');
+      return false;
+    }
     try {
       const data = await apiFetch(notesBase() + '/' + encodeURIComponent(noteId));
       const note = data && data.note;
-      if (!note) return false;
+      if (!note) {
+        // PT-20: an empty body must not look like a successful no-op.
+        showNotice(tVar('notesOpenFailed', { msg: t('notesOpenMissing') }), 'error');
+        return false;
+      }
       state.notes.activeId = note.id;
       state.notes.activeRootId = note.kind === 'root' ? note.id : (note.rootId || note.id);
       state.notes.detail = note;
@@ -6161,9 +5953,8 @@
       state.notes.live = null;
       state.notes.harnessUrl = (data.session && data.session.harnessUrl) || '';
       clearLiveBriefHost();
-      // PT-12 §2: switching notes clears the old node's live badge; the selected
-      // node/archive/deleted metadata is merged from the detail response.
-      clearNotesGraphLive();
+      // Switching notes: the selected node/archive/deleted metadata is merged
+      // from the detail response.
       mergeNoteGraphMeta(note);
       syncNoteModeUi();
       updateNotesNodeTitle(note, data.session);
@@ -6183,14 +5974,14 @@
         resizeNotesInput();
         els.notesInput.focus();
       }
-      // PT-12 §2: highlight the opened note in both graph surfaces (compact
-      // sidebar + full graph tab) and refresh their badge metadata.
+      // Highlight the opened note in the full graph tab and keep its metadata in
+      // step with the detail response.
       syncNotesGraphMeta();
       syncNotesGraphSelection();
       setText(els.notesStatus, (data.session && data.session.active ? t('notesActive') : t('notesReady')));
       return true;
     } catch (error) {
-      showNotice(String((error && error.message) || error), 'error');
+      showNotice(tVar('notesOpenFailed', { msg: String((error && error.message) || error) }), 'error');
       return false;
     }
   }
@@ -6937,7 +6728,12 @@
     const persistedSelection = state.notes.selection;
     if (!state.notes.activeId) {
       await createNoteRoot(state.notes.selection);
-      if (!state.notes.activeId) return;
+      if (!state.notes.activeId) {
+        // PT-20: this used to return silently; the caller (menu action) must see
+        // that nothing was sent.
+        showNotice(t('notesNeedActive'), 'error');
+        return false;
+      }
       // A new note opens in its stored mode (default chat); preserve the mode and
       // selection the user picked in the composer before the note existed.
       state.notes.mode = preferredMode;
@@ -6946,13 +6742,24 @@
       persistNoteSkills(state.notes.activeId, preferredSelection);
       syncNoteModeUi();
     }
-    if (state.notes.streaming) return;
+    if (state.notes.streaming) {
+      // PT-20: the busy state used to be a silent early return.
+      addNoteNotice('info', t('notesBusy'));
+      showToast(t('notesBusy'));
+      return false;
+    }
     const text = String(textOverride !== undefined ? textOverride : (els.notesInput ? els.notesInput.value : '')).trim();
-    if (!text) return;
+    if (!text) {
+      showNotice(t('notesEmptyMessage'), 'warn');
+      return false;
+    }
     // PT-15 §4.6: a turn must never start before this note's attachments are
     // uploaded; a missing host route degrades to a warning instead of blocking.
     const attachmentsOk = await ensureNoteAttachmentsForSend();
-    if (!attachmentsOk) return;
+    if (!attachmentsOk) {
+      showNotice(t('notesAttachSendBlocked'), 'error');
+      return false;
+    }
     // Code mode resolves the explicit multi-select first so a stale persisted
     // pick degrades to auto instead of a host 400.
     if (state.notes.mode === 'code' && !state.notes.skillOptionsLoaded) {
@@ -6986,7 +6793,6 @@
         removeChatElement(userBubble);
         state.notes.live = null;
         clearLiveBriefHost();
-        clearNotesGraphLive();
         if (textOverride === undefined && els.notesInput) {
           els.notesInput.value = text;
           resizeNotesInput();
@@ -7049,8 +6855,6 @@
       live.aborted = true;
       finishLiveTurn({ kind: 'aborted' });
     }
-    // PT-12 §2: a stopped turn has no live badge even if the Host lingers.
-    clearNotesGraphLive();
     setNoteStreaming(false);
     try {
       await apiFetch(notesBase() + '/' + encodeURIComponent(state.notes.activeId) + '/stop', { method: 'POST' });
@@ -7083,44 +6887,80 @@
     menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 240)) + 'px';
     const seed = noteSeedFromSelection(detail);
     const selectionText = (detail && detail.text) || (seed && seed.quote) || '';
-    /* PT-15 §4.5: every menu action is an injection that ends the front-end
-     * component: the menu closes (the wrapper below) and the selection chip is
-     * cleared when the action has consumed it. `加入当前随笔` re-seeds the chip so
-     * the send path can restore it on a busy/failed turn. */
+    const requireSelection = function () {
+      if (selectionText) return true;
+      throw new Error(t('notesMenuNoSelection'));
+    };
+    const requireNote = function (note) {
+      if (note && note.id) return note;
+      throw new Error(t('notesCreateFailed'));
+    };
+    // Creating the node is not enough: the conversation panel must actually be
+    // showing that note before a follow-up send can be trusted.
+    const requireOpenNote = function (note) {
+      requireNote(note);
+      if (state.notes.activeId !== note.id) throw new Error(t('notesMenuOpenFailed'));
+      return note;
+    };
+    const askPrompt = function () {
+      return t('notesAskPrompt') + '\n\n> ' + selectionText;
+    };
+    const addPrompt = function () {
+      return t('notesAddPrompt') + '\n\n> ' + selectionText;
+    };
+    /* PT-20: every action is async and runs through runMenuAction(): the menu is
+     * part of the injection component (it closes first; the selection chip is
+     * cleared when consumed) and every action must (1) call the Host API,
+     * (2) refresh the graph/notes metadata, (3) leave a visible + focused
+     * conversation panel and (4) report failures instead of failing silently. */
     const actions = [
-      { label: t('notesMenuWrite'), run: function () {
+      { label: t('notesMenuWrite'), run: async function () {
         openNotesPanel();
         clearNotesSelection();
-        void createNoteRoot(seed);
+        const note = requireOpenNote(await createNoteRoot(seed));
+        focusNotesComposer();
+        return Boolean(note);
       } },
-      { label: t('notesMenuQuickMark'), run: function () {
+      { label: t('notesMenuQuickMark'), run: async function () {
         openNotesPanel();
         clearNotesSelection();
-        void createNoteChild(seed);
+        const note = requireOpenNote(await createNoteChild(seed));
+        focusNotesComposer();
+        return Boolean(note);
       } },
-      { label: t('notesMenuAsk'), run: function () {
+      { label: t('notesMenuAsk'), run: async function () {
+        requireSelection();
         openNotesPanel();
         clearNotesSelection();
-        void createNoteRoot(seed).then(function (note) {
-          if (note && selectionText) void sendNoteMessage('请针对下面这段选中的论文内容给出解释或回答：\n\n> ' + selectionText);
-        });
+        const note = requireOpenNote(await createNoteRoot(seed));
+        focusNotesComposer();
+        await sendNoteMessage(askPrompt());
+        return Boolean(note);
       } },
-      { label: t('notesMenuAddToCurrent'), run: function () {
+      { label: t('notesMenuAddToCurrent'), run: async function () {
+        requireSelection();
         openNotesPanel();
-        state.notes.selection = { text: selectionText, sentenceIds: (detail && detail.sentenceIds) || [], pairId: detail && detail.pairId };
+        // Keep the chip: the send path restores it on a busy/failed turn.
+        state.notes.selection = {
+          text: selectionText,
+          sentenceIds: (detail && detail.sentenceIds) || [],
+          pairId: detail && detail.pairId,
+        };
         renderNotesSelection();
-        if (!selectionText) return;
-        const inject = function () { void sendNoteMessage('补充选中内容：\n\n> ' + selectionText); };
-        if (state.notes.activeId) inject();
-        else void createNoteRoot(seed).then(function (note) { if (note) inject(); });
+        if (!state.notes.activeId) requireOpenNote(await createNoteRoot(seed));
+        focusNotesComposer();
+        await sendNoteMessage(addPrompt());
+        return true;
       } },
       { sep: true },
-      { label: t('notesMenuStartWithSelection'), run: function () {
+      { label: t('notesMenuStartWithSelection'), run: async function () {
+        requireSelection();
         openNotesPanel();
         clearNotesSelection();
-        void createNoteRoot(seed).then(function (note) {
-          if (note && selectionText) void sendNoteMessage(selectionText);
-        });
+        const note = requireOpenNote(await createNoteRoot(seed));
+        focusNotesComposer();
+        await sendNoteMessage(selectionText);
+        return Boolean(note);
       } },
     ];
     actions.forEach(function (action) {
@@ -7135,13 +6975,10 @@
       button.textContent = action.label;
       button.addEventListener('click', function () {
         // The menu is part of the injection component: it must never survive the
-        // action, even when the action itself throws synchronously.
+        // action. runMenuAction contains every async rejection as a visible
+        // notice, so no action can disappear without feedback.
         clearCompareMenu();
-        try {
-          action.run();
-        } catch (error) {
-          showNotice(String((error && error.message) || error), 'error');
-        }
+        void runMenuAction(action.label, action.run);
         // Defensive late close: an action may have opened another floating pane.
         clearCompareMenu();
       });
@@ -7206,18 +7043,31 @@
 
   function openNoteFromGraph(nodeId) {
     const noteId = String(nodeId || '').trim();
-    if (!noteId) return;
     setFilesPaneVisible(true);
     setSidebarPanel('notes');
-    // PT-12 §2: the full graph can show tombstones; opening a deleted note would
-    // 404, so explain the recovery path instead (restore from the graph menu).
-    if (noteDeletedInMeta(noteId)) {
-      addNoteNotice('warn', t('notesNodeDeleted'));
-      setText(els.notesGraphStatus, t('notesNodeDeleted'));
+    if (!noteId) {
+      // The graph's empty/all-deleted card ("打开随笔") asks for the notes
+      // surface, not for a specific node: navigation above is the whole action.
       return;
     }
-    void loadNotes().then(function () { return openNote(noteId); }).catch(function (error) {
-      showNotice(String((error && error.message) || error), 'error');
+    // The full graph can show tombstones; opening a deleted note would 404, so
+    // explain the recovery path instead (restore from the graph menu).
+    if (noteDeletedInMeta(noteId)) {
+      const message = t('notesNodeDeleted');
+      addNoteNotice('warn', message);
+      setText(els.notesStatus, message);
+      showNotice(message, 'warn');
+      return;
+    }
+    void loadNotes().then(function () {
+      return openNote(noteId);
+    }).then(function (opened) {
+      if (opened) return;
+      // openNote already reported the specific reason; this guarantees feedback
+      // when a listener arrives from a graph surface without one.
+      showNotice(tVar('notesOpenFailed', { msg: t('notesOpenMissing') }), 'error');
+    }).catch(function (error) {
+      showNotice(tVar('notesOpenFailed', { msg: String((error && error.message) || error) }), 'error');
     });
   }
 
@@ -7245,10 +7095,21 @@
         lang: UI_LANG === 'en' ? 'en' : 'zh-CN',
         mode: 'full',
         onOpenNote: function (noteId) { openNoteFromGraph(noteId); },
-        // PT-12 §2: any successful graph mutation invalidates the notes metadata
-        // (titles/archive/tombstones) shown by the compact pane.
-        onMutate: function () { void loadNotes(); },
-        onError: function (error) { setText(els.graphSummary, String((error && error.message) || error)); },
+        // PT-20 (S1): a graph-tab mutation changes the Host graph in three ways:
+        // the derived notes metadata (titles/tombstones), every other graph
+        // surface (popped-out window, another workbench: BroadcastChannel) and
+        // possibly the open note (removeNode -> the detail refresh resets the
+        // chat panel, S3). The view itself reloads locally after this callback.
+        onMutate: function (info) {
+          void loadNotes().then(syncGraphTitleFromMeta);
+          notifyGraphChanged('graph-tab-mutate');
+          if (state.notes.activeId) void refreshActiveNoteMeta();
+        },
+        onError: function (error) {
+          const message = String((error && error.message) || error);
+          setText(els.graphSummary, message);
+          showNotice(message, 'error');
+        },
       });
       state.graphViewDocId = state.docId;
       // The full graph shares the note metadata; opening a node here must also
@@ -8090,6 +7951,15 @@
     });
     if (els.graphRefresh) els.graphRefresh.addEventListener('click', function () { void loadGraph(); });
     if (els.graphExport) els.graphExport.addEventListener('click', function () { void exportGraphFile(); });
+    // PT-20: the pop-out entry moved from the removed side-by-side graph panel
+    // to the graph tab toolbar (same graph-window URL/feature policy). Its copy
+    // comes from the i18n dictionary like every dynamic label.
+    if (els.graphPopout) {
+      setText(els.graphPopout, t('graphPopOut'));
+      els.graphPopout.title = t('graphPopOutTitle');
+      els.graphPopout.setAttribute('aria-label', t('graphPopOutTitle'));
+      els.graphPopout.addEventListener('click', function () { openGraphWindow(); });
+    }
     if (els.tabEvidence) els.tabEvidence.addEventListener('click', function () {
       setFilesPaneVisible(true);
       setSidebarPanel('evidence');
@@ -8124,14 +7994,6 @@
     }
     if (els.notesNew) els.notesNew.addEventListener('click', function () { void createNoteRoot(state.notes.selection); });
     if (els.notesRefresh) els.notesRefresh.addEventListener('click', function () { void loadNotes(); });
-    // PT-12 §2: compact graph toolbar. The expand action is the always-visible
-    // way to the full graph tab (the module's own bar also has an expand button
-    // wired through the mount onExpand callback).
-    if (els.notesGraphExpand) els.notesGraphExpand.addEventListener('click', function () { expandNotesGraph(); });
-    if (els.notesGraphRefresh) els.notesGraphRefresh.addEventListener('click', function () {
-      void loadNotes();
-      refreshNotesGraph();
-    });
     if (els.notesSend) els.notesSend.addEventListener('click', function () { void sendNoteMessage(); });
     if (els.notesStop) els.notesStop.addEventListener('click', function () { void stopNoteMessage(); });
     if (els.notesHarness) els.notesHarness.addEventListener('click', function () { openNoteHarness(); });
@@ -8150,17 +8012,14 @@
     }
     // §4.2: a viewport resize recomputes the composer max height / current size.
     window.addEventListener('resize', debounce(function () { resizeNotesInput(); }, 120));
-    // PT-15 §4.4: the notes graph panel's width/drawer mode follows the pane.
-    window.addEventListener('resize', debounce(function () {
-      ensureNotesGraphRoom();
-      applyNotesGraphLayout(false);
-      ensureNotesGraphMounted();
-    }, 160));
     window.addEventListener('pt-compare-selection', onCompareSelection);
     window.addEventListener('pt-compare-contextmenu', onCompareContextMenu);
-    // PT-15 §4.4: graph mutations from any producer (compact console, full tab
-    // module, popped-out window through BroadcastChannel) refresh this window.
+    // PT-20: graph mutations from any producer (full graph tab, popped-out graph
+    // window / another workbench through pt-graph-changed + BroadcastChannel)
+    // refresh this window. The workbench-side producer dispatches source
+    // 'workbench', which the listener ignores (already refreshed locally).
     window.addEventListener('pt-graph-changed', onGraphChangedEvent);
+    wireGraphBroadcast();
     if (els.captureCancel) {
       els.captureCancel.addEventListener('click', function () { finishCaptureSelection(null); });
     }
@@ -8195,8 +8054,6 @@
       width = Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, Math.min(width, Math.round(window.innerWidth * 0.62))));
       state.sidebarWidth = width;
       applySidebarWidth();
-      // PT-15 §4.4: the graph panel re-measures against the resized notes pane.
-      if (els.notesPanel && !els.notesPanel.hidden) applyNotesGraphLayout(false);
     }
     // Discoverability: the handle carries the drag/reset hint as tooltip and as
     // its accessible name (it is a focusable separator).
@@ -8273,13 +8130,11 @@
     wireSplitter();
     wireGeometry();
     wireCrossWindowSync();
-    // PT-15 §4.4/§4.6: graph-panel geometry + composer attachment wiring.
-    state.notes.graphWidth = readNotesGraphWidth();
-    wireNotesGraphPanel();
+    // PT-15 §4.6: composer attachment wiring (the side-by-side graph panel and
+    // its geometry were removed; the graph tab mounts lazily on tab switch).
     wireNoteAttachmentUi();
     // PT-19 §5.3: composer-adjacent persistent file memory (per-note).
     wireNoteMemoryUi();
-    applyNotesGraphLayout(false);
     syncNoteModeUi();
     resetNotesInput();
     applyNoteTodoCollapsed();

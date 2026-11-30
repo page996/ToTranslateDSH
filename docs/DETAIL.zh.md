@@ -43,6 +43,16 @@ PyMuPDF 逐页提取文本几何信息；段落按阅读顺序合并，行间公
 类型/标记）以及 `source.bodySize` / `source.bodyLeading`；宿主据此生成 ReaderModelV2，从不改变文本块
 的顺序、文本或类型。
 
+**目录页。** 目录页是「编号 标题 .... 页码」的行网格；整页合并成一个段落（或把右对齐页码留成孤立数字
+段落）会让译文目录不可读。现在目录页会被确定性重建成逐行 `toc_entry` 块：`text` 只含可翻译标题，
+`number`、`level`、`toc_page`（原印刷页码）是翻译不触碰的结构字段；渲染器输出带引导点的目录行
+（编号、标题、页码），阅读器保留同一组字段。多栏目录按栏读取，折行标题合并回对应条目。
+
+**浮动体误判。** 只有真正的图注标签（`Table 2.1: ...`、`Figure A.3 — ...`）才算图注，正文中以表格
+引用开头的段落（"Table 2.1 shows the sizes ..."）不再被当成图注——否则该段落会被启发式表格裁图吞掉，
+既没有译文又变成无法悬停对照的图片。启发式表格区域还必须像「短单元格行」而不是折行正文；正文行背后成簇
+的细小填充矩形（行内代码高亮）也不再被当成图形素材。
+
 **原始素材按索引固定。** 每个图/表只裁切一次（约 300 dpi；图的裁切范围是其图注上方矢量图形的并集，
 表的裁切范围扩展到检测到的表格线，两者都只保留原始像素）。裁切文件复制到
 `assets/locked/asset-NNN-*.png` 并登记在 `assets/manifest.json`
@@ -195,7 +205,9 @@ API 被动读取，`inspect()` 仅作旧版兜底）。随笔以 NDJSON 流式�
 
 随笔可被关系图删除墓碑化：被墓碑化的随笔默认从列表/树中隐藏（`includeDeleted=1` 可返回），不再接受
 新消息（HTTP 409 `note/deleted`），也不接受创建子节点（409 `note/parent-deleted`）；恢复会清除墓碑。
-笔记 JSON 的写入按逻辑笔记串行（原子 tmp+rename，带有限的临时 `EPERM`/`EBUSY`/`EACCES` 重试；不同
+已墓碑的**非根**随笔还可通过关系图的 `purgeNode` 永久移除（见关系图一节）：笔记文件被物理删除，记录从
+列表、导出与 backfill 中彻底消失，不会再作为“已删除节点”出现。笔记 JSON 的写入按逻辑笔记串行（原子
+tmp+rename，带有限的临时 `EPERM`/`EBUSY`/`EACCES` 重试；不同
 笔记仍可并行）。随笔会话只通过宿主原生的 `workspaceController` 归档/取消归档（可逆，可选
 `stopActivity`，从不硬删除，会话日志保留）；列表与详情带有派生的 `archived:boolean`，驱动关系图的
 “归”徽章。`reader.html` 中旧的按任务随笔界面仍为兼容保留。
@@ -273,7 +285,10 @@ HTTP 409 `file-memory/limit`，但同名覆盖仍然允许。单文件上限沿�
 删除/移除/改父都是**墓碑**，从不物理删除：`removeNode {confirm:true, policy:'refuse'|'cascade'|'prune',
 keep?[]}`（有可见子节点时若未显式选择 cascade/prune 会以 `graph/node-has-children` 拒绝）、
 `restoreNode {includeDescendants?}`、`removeEdge`、`reparentNode`、`updateEdge {edgeId,label}`；
-`addEdge` 与随笔创建可直接带 `label`。统一的可见性规则默认从所有读取/界面路径隐藏墓碑
+`addEdge` 与随笔创建可直接带 `label`。唯一例外是 `purgeNode {confirm:true}`：它永久移除**已墓碑的
+非根**节点及其全部关联边（结构边与 reference/embed 一样），并通过注入的 `notePurge` 钩子删除对应
+笔记文件；审计日志仍保留历史，但该节点不会再被列出、导出、恢复或被 backfill 复活；根节点会被拒绝
+（`graph/purge-root-unsupported`）。统一的可见性规则默认从所有读取/界面路径隐藏墓碑
 （`includeDeleted=1` 可返回）。`GET …/graph` / `GET …/graph/export`（以及 GraphPatch 写入）会幂等
 补齐缺失的节点/边——已存在的节点是权威，收敛后的图不会被重写。
 
@@ -284,8 +299,15 @@ keep?[]}`（有可见子节点时若未显式选择 cascade/prune 会以 `graph/
 图写入前会回收未引用的快照（每节点最新 8 个、总计 ≤600 条）。随笔会话会收到 `[graph-context]`
 父链（≤4 层；含头部与分隔符的 UTF-8 字节上限可配置，默认 `0` = 不限制），且只能通过 agent 作用域的
 `graph_patch`/`graph_query` 工具提交符合 schema 的 **GraphPatch**；agent 只能修改自己的子树
-（403 `graph/forbidden`）。关系图视图（`assets/graph-view.js`、`assets/graph-console.js`、
-`assets/graph-window.html`）只是这些路由的客户端，不是第二个状态后端。
+（403 `graph/forbidden`）。关系图界面（工作台**图** tab 与弹出的 `assets/graph-window.html` 中的
+`assets/graph-view.js`；`assets/graph-console.js` 是弹窗/控制台外壳）只是这些路由的客户端，不是
+第二个状态后端。随笔面板不再并列展示图谱：图 tab 与弹出窗口是仅有的两个图谱视图，二者通过宿主数据与
+`pt-paper-graph` BroadcastChannel 对齐。
+
+**进程级图谱界面偏好。** `GET/PUT /paper-translator/api/graph-ui-prefs` 暴露
+`{skipDeleteConfirm:boolean}`：删除弹窗提供“本次启动不再提示”，勾选且删除成功后，本次插件进程内后续
+删除叶子节点不再弹窗。该值只存在宿主内存（不落盘、不用 `localStorage`），插件重载/DSH 重启即失效；
+删除 `reason` 在 API 层始终是可选的。
 
 **公开证据树（文档级、内容寻址）。** `lib/evidence.js` 维护 `<doc>/evidence/tree.json`、`.bak` 与
 内容寻址的 `blobs/<sha256>`，由同一文档的所有随笔共享：条目（`ev_<hash16>`）包含
@@ -405,7 +427,7 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
           note attachments → <doc>/notes/<rootId>/attachments/ + [attachments-context]
           note file memory → <doc>/notes/<rootId>/file-memory.json + file-memory/ + [file-memory]
           post-turn naming → one-line node title (titleSource summary) + empty parent-edge label
-          notes graph UI → assets/graph-console.js in the notes tab; assets/graph-window.html popup
+          notes graph UI → assets/graph-view.js in the 图 tab; assets/graph-window.html popup
           skill injection → runtime skill store; base every turn / workflow in code mode (full text)
           active view → console writes GET/PUT /api/active-view; workbench follows read-only
           document graph → <doc>/graph/graph.json + snapshots; note agents submit GraphPatches only
@@ -455,7 +477,7 @@ loopback 回退认证；跨站请求返回 403，缺少认证返回 401。`[ev:]
 
 | 领域 | 端点 |
 |---|---|
-| health | `GET /api/health` —— `version`（插件版本，当前 `1.13.1`）、`codegen`（宿主持久化重载探针，当前 `v1.24.0-file-memory-100`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`fileMemory`、`fileMemoryLimit:100`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`fileMemoryApi`（路由/方法/上限/预览/上下文块/工具/产物 kind/继承方式）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
+| health | `GET /api/health` —— `version`（插件版本，当前 `1.14.0`）、`codegen`（宿主持久化重载探针，当前 `v1.25.0-toc-purge-ui-sync`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`fileMemory`、`fileMemoryLimit:100`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`fileMemoryApi`（路由/方法/上限/预览/上下文块/工具/产物 kind/继承方式）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
 | 模型设置 | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`；`PUT /api/models` body `{translation?,notes?}` → 同样的报告 + `changed`（400 带 `errors[]`）；`POST /api/models/reset`；`POST /api/models/api-key` body `{provider,apiKey}`；`DELETE /api/models/api-key?provider=` —— 见[模型设置与 API Key](#模型设置与-api-key) |
 | 技能（运行时存储） | `GET/POST /api/skills`；`GET/PATCH/DELETE /api/skills/<id>`；`POST /api/skills/preview`（`{mode, skill?, skills?}`，与真实注入相同的上下文构建器；全文、`budget.maxChars:0` = 无上限）；`POST /api/skills/restore` |
 | 输入 | `GET /api/pdfs`；`POST /api/upload?name=` |
@@ -464,7 +486,7 @@ loopback 回退认证；跨站请求返回 403，缺少认证返回 401。`[ev:]
 | 对照（旧版） | `GET /api/jobs/<id>/compare-model`（v3 / `rowLevel:"sentence"`，为兼容保留）；`GET /api/jobs/<id>/alignment-v2`（v2，生成器 `compare-v2.4`） |
 | 文档随笔（真实会话） | `GET/POST /api/library/documents/<docId>/notes`（`includeDeleted=0\|1`）；`GET …/notes/<noteId>`（列表 + 详情；详情还带 `attachments`、`fileMemory` 与附加的 `edgeInjection` 元数据；每条记录都带派生的 `archived:boolean`）；`POST …/notes/<noteId>/messages`（body `{text, mode?:'chat'\|'code', skills?: string[], skill?}`；NDJSON；并发回合 → 409 JSON；mode/技能非法 → 400；墓碑化随笔 → 409 `note/deleted`；配置的回合超时（模型页，`0` = 无超时）先发 `error` 帧再取消）；`POST …/notes/<noteId>/stop`；`GET/POST/DELETE …/notes/<noteId>/attachments`（`POST ?name=<urlencoded>` 原始字节 ≤ `maxUploadBytes`，每根节点 ≤20 个 → 409 `note/attachment-limit`）；`GET/POST/DELETE …/notes/<noteId>/file-memory`（`GET` 返回带 `path` 的可见条目；`POST ?name=<urlencoded>` 原始字节 ≤ `maxUploadBytes`，每 root ≤100 条 → 409 `file-memory/limit`，同名原地覆盖；`DELETE ?memoryId=` 解除，最后一个引用移除时删除载荷；每次成功变更都会刷新图节点）；`GET …/notes/<noteId>/session`（`archived:true\|false\|null`）；归档/取消归档通过宿主原生 workspace controller |
 | 文档原文（只读） | `GET /api/library/documents/<docId>/article`（大纲 + `apiVersion:1`；未翻译 → `article:null` + `reason:'article-not-ready'`）；`GET …/article/outline`；`GET …/article/segment?noteId=`（本节点的种子解析切片 + 实际注入的 `[article-context]`；`noteId` 必填 → 400）。只读，从不返回整块正文 |
-| 文档关系图（宿主权威） | `GET …/graph`（幂等补齐 + 摘要）；`GET …/graph/nodes/<noteId>?includeDeleted=0\|1`（默认墓碑 404；`context` 是父链，仅在设置正数图预算时按字节上限截断）；`GET …/graph/edges/<edgeId>`（默认 removed/dangling 404；含 `label`）；`GET …/graph/audit?limit=&before=&nodeId=`；`POST …/graph/auto-label`（`{edgeId}` → 一次有界模型调用，失败保留空标签）；`POST …/graph/patches` 与 `POST …/graph`（符合 schema 的 GraphPatch：`setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode`；墓碑语义、审计先于保存、响应含 `auditId`/`auditIds`） |
+| 文档关系图（宿主权威） | `GET …/graph`（幂等补齐 + 摘要）；`GET …/graph/nodes/<noteId>?includeDeleted=0\|1`（默认墓碑 404；`context` 是父链，仅在设置正数图预算时按字节上限截断）；`GET …/graph/edges/<edgeId>`（默认 removed/dangling 404；含 `label`）；`GET …/graph/audit?limit=&before=&nodeId=`；`POST …/graph/auto-label`（`{edgeId}` → 一次有界模型调用，失败保留空标签）；`POST …/graph/patches` 与 `POST …/graph`（符合 schema 的 GraphPatch：`setWorkScene` / `updateNode` / `takeSnapshot` / `addEdge` / `addReference` / `updateEdge` / `removeNode` / `restoreNode` / `removeEdge` / `reparentNode` / `purgeNode`；除“对已墓碑非根节点的永久移除 `purgeNode`”外均为墓碑语义、审计先于保存、响应含 `auditId`/`auditIds`） |
 | 文档证据树（宿主权威） | `GET/POST …/evidence`（摘要 / 添加 text·path·base64；内容寻址且幂等）；`GET …/evidence/<evidenceId>`（条目 + blob utf8/base64）；`GET …/evidence/query?id=&query=&tags=&kind=&noteId=`；`POST …/evidence/links`；`GET …/evidence/export` |
 | 旧版任务随笔 | `GET/POST /api/jobs/<id>/notes`；`GET/PATCH/DELETE /api/jobs/<id>/notes/<noteId>`；`POST /api/jobs/<id>/notes/<noteId>/chat`（NDJSON；仅 `reader.html` 兜底界面） |
 | 批次 | `GET/POST /api/batches`；`GET /api/batches/<id>`；`POST /api/batches/<id>/cancel`；`POST /api/batches/<id>/resume` |
@@ -759,8 +781,9 @@ DSH + PyMuPDF + Chrome 运行**等待用户验证**；**Linux** 未验证且当�
 - **关系图审计是写前置条件**：每个操作的审计意图在保存 `graph.json` 前追加。审计失败会以 503
   `graph/audit-unavailable` 中止补丁并保持 graph.json/笔记 JSON 不变；保存失败会追加尽力而为的
   `audit/rollback` 并重抛。缺少审计后端只对旧版/测试组合容忍。日志在 2 MiB 轮转并保留最新 3 段；
-  `GET …/graph/audit` 只读当前段（轮转段无法通过 HTTP 读取）。墓碑/审计段/孤儿会话清理是后续批次，
-  尚未实现；真实规模的复用/GC 行为只有 mock 测试覆盖。
+  `GET …/graph/audit` 只读当前段（轮转段无法通过 HTTP 读取）。墓碑**永久移除**（`purgeNode`）可把已墓碑
+  的非根节点及其关联边永久删除（笔记文件同时删除、审计记录保留），但审计分段轮转与孤儿会话清理仍是
+  后续批次，尚未实现；真实规模的复用/GC 行为只有 mock 测试覆盖。
 - `GET …/graph` 与 `GET …/graph/export` 会运行幂等补齐，只创建缺失的节点/边；节点/边/查询读取不会
   触发。`graph/query?start=` 对已删除/未知起点默认返回 404，BFS 会过滤已删除/悬空项。关系图节点/边
   上限为 500/2000。`.bak` 恢复可能回退最近的墓碑，但审计日志仍保留记录。拖拽改父刻意未实现（改用父
@@ -899,8 +922,8 @@ npm run ci              # 以上全部
   并纠正规范标题，历史 notes 保留）。资产始终由 tag 指向的提交构建，绝不用分支 HEAD。见
   [RELEASES.md](RELEASES.md)。
 - **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用，因此每个 release 页面附带按平台命名的
-  可下载 tarball（例如 *dsh-paper-translator 1.13.1 (Windows)* 下的
-  `dsh-paper-translator-1.13.1-windows.tgz`）。release 标题和资产名都会注明平台；macOS 线在适配同一
+  可下载 tarball（例如 *dsh-paper-translator 1.14.0 (Windows)* 下的
+  `dsh-paper-translator-1.14.0-windows.tgz`）。release 标题和资产名都会注明平台；macOS 线在适配同一
   版本后以独立 `(macOS)` release 发布 `dsh-paper-translator-<版本>-macos.tgz`，本版本不提供 Linux
   构建。tarball 作为本地 DSH 包安装（`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的
   本地路径安装），然后重载 DSH。

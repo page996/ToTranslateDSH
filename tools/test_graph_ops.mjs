@@ -469,10 +469,35 @@ const graphViewSource = await fsp.readFile(path.join(repoRoot, 'assets', 'graph-
 assert.ok(graphViewSource.includes('label: str(merged.label)'), 'graph-view.js normalizes the additive edge label');
 assert.ok(graphViewSource.includes('renderEdgeLabels'), 'graph-view.js renders SVG edge labels');
 assert.ok(graphViewSource.includes('pt-gv__edge-label'), 'graph-view.js emits the edge-label class');
-assert.ok(windowHtml.includes('./graph-console.js?v=20261129-pt19'), 'graph-window.html loads the console with the PT-15 asset version');
-assert.ok(windowHtml.includes('./graph-window.js?v=20261129-pt19'), 'graph-window.html loads its own script with the PT-15 asset version');
+assert.ok(windowHtml.includes('./graph-console.js?v=20261130-pt20'), 'graph-window.html loads the console with the PT-15 asset version');
+assert.ok(windowHtml.includes('./graph-window.js?v=20261130-pt20'), 'graph-window.html loads its own script with the PT-15 asset version');
 assert.ok(windowSource.includes('/messages'), 'graph-window.js posts the prompt to the note messages endpoint');
 assert.ok(windowSource.includes('pt-paper-graph'), 'graph-window.js joins the shared graph BroadcastChannel');
+
+// PT-20: permanent tombstone removal + the process-local "don't ask again"
+// delete preference. The graph UI is asserted statically here (the DOM-level
+// graph-view renderer is not vm-mounted in this suite); the graph-window
+// broadcast fallback is exercised at runtime in section (8) below.
+assert.ok(graphViewSource.includes("op: 'purgeNode'"), 'graph-view.js submits the purgeNode GraphPatch');
+assert.ok(graphViewSource.includes('purgeNode: purgeNode'), 'graph-view.js exports purgeNode to the host');
+assert.ok(graphViewSource.includes('menuPurge'), 'the tombstone context menu offers the purge action');
+assert.ok(graphViewSource.includes('purgeTitle') && graphViewSource.includes('purgeConfirm'), 'the purge confirmation dialog is wired');
+assert.equal((graphViewSource.match(/purgeTitle:/g) || []).length, 2, 'the purge dialog title is localized (zh + en)');
+assert.equal((graphViewSource.match(/deleteSkipConfirm:/g) || []).length, 2, 'the "don\'t ask again" label is localized (zh + en)');
+assert.ok(graphViewSource.includes("API_PREFIX + '/graph-ui-prefs'"), 'graph-view.js reads/writes the host graph-ui-prefs route');
+assert.ok(graphViewSource.includes('loadDeletePrefs') && graphViewSource.includes('saveDeletePrefs'), 'graph-view.js loads and stores the delete preference');
+assert.ok(graphViewSource.includes("state.deletePrefs.skipConfirm === true"), 'a leaf delete skips the dialog only when the host preference is on');
+assert.ok(!/\.innerHTML\s*=/.test(graphViewSource), 'graph-view.js never writes innerHTML');
+// index.js composes the route + hook. This suite does not boot the plugin host
+// (index.js needs the full DSH ctx), so the route contract is asserted as source
+// wiring only: the GET/PUT behavior itself is an uncovered boundary, while the
+// preference semantics are covered through lib/notes-store + graph-view wiring.
+const indexSource = await fsp.readFile(path.join(repoRoot, 'index.js'), 'utf8');
+assert.ok(indexSource.includes("'/paper-translator/api/graph-ui-prefs'"), 'index.js exposes the graph-ui-prefs route');
+assert.ok(indexSource.includes('skipDeleteConfirm must be a boolean'), 'the graph-ui-prefs PUT rejects non-boolean values');
+assert.ok(indexSource.includes('const graphUiPrefs = { skipDeleteConfirm: false }'), 'the delete preference lives in host process memory');
+assert.ok(indexSource.includes('notePurge: async'), 'index.js injects the notePurge hook');
+assert.ok(indexSource.includes('markPurged'), 'the notePurge hook calls noteStore.markPurged');
 
 /* ===================================================================== */
 /* (1) mount: toolbar, initial load, graph view mount                     */
@@ -792,4 +817,82 @@ noViewMount.instance.destroy();
   enMount.instance.destroy();
 }
 
-console.log('test_graph_ops: PASS (mount/toolbar, create-node prompt+capture+parent+onRunPrompt, create-edge addEdge+auto-label 404 degradation, events/BroadcastChannel sync, select/live/refresh/expand/pop-out, destroy, failure+missing-view degradation, en i18n, file wiring)');
+/* ===================================================================== */
+/* (8) PT-20: graph-window broadcast -> console refresh fallback          */
+/* ===================================================================== */
+// graph-window.js is really executed here (vm + DOM shim): a 'changed'
+// BroadcastChannel message must update the status line AND call the mounted
+// console's refresh() as a fallback. Own/foreign-document messages stay inert
+// and the missing-console degradation still renders its explanatory box.
+{
+  const gwEnv = createSandbox({
+    handlers: [
+      ({ url }) => (url === `/paper-translator/api/library/documents/${DOC_ID}`
+        ? { body: { document: { name: '测试文档' } } }
+        : undefined),
+    ],
+  });
+  gwEnv.sandbox.URLSearchParams = URLSearchParams;
+  const gwCalls = [];
+  gwEnv.sandbox.PTGraphConsole = {
+    mount(container, options) {
+      gwCalls.push({ mounted: true, options });
+      container.appendChild(gwEnv.document.createElement('div'));
+      return {
+        refresh() {
+          gwCalls.push({ refresh: true });
+          return Promise.resolve(true);
+        },
+        destroy() {
+          gwCalls.push({ destroy: true });
+        },
+      };
+    },
+  };
+  for (const id of ['gw-root', 'gw-title', 'gw-doc', 'gw-hint', 'gw-status']) {
+    const element = gwEnv.document.createElement('div');
+    element.id = id;
+    gwEnv.document.body.appendChild(element);
+  }
+  gwEnv.sandbox.location.search = `?doc=${DOC_ID}&lang=zh-CN`;
+  new vm.Script(windowSource, { filename: 'graph-window.js' }).runInContext(gwEnv.sandbox, { timeout: 5000 });
+  await flush();
+  assert.equal(gwCalls.filter((call) => call.mounted).length, 1, 'graph-window mounts the console once');
+  const gwMounted = gwCalls.find((call) => call.mounted);
+  assert.equal(gwMounted.options.docId, DOC_ID, 'the console is mounted for the window document');
+  assert.equal(gwMounted.options.onChanged !== undefined, true, 'graph-window keeps its onChanged wiring');
+  const gwStatus = gwEnv.document.getElementById('gw-status');
+  const gwRefreshes = () => gwCalls.filter((call) => call.refresh).length;
+  assert.equal(gwRefreshes(), 0, 'mounting does not trigger a fallback refresh');
+
+  const gwPeer = new FakeBroadcastChannel('pt-paper-graph');
+  gwPeer.postMessage({ type: 'changed', docId: DOC_ID, source: 'other-window' });
+  await flush();
+  assert.equal(gwStatus.textContent, '已更新', 'a changed broadcast updates the status line');
+  assert.equal(gwRefreshes(), 1, 'a changed broadcast also calls console.refresh() as a fallback');
+  // Own broadcast (this window posted it) and other documents stay inert.
+  gwPeer.postMessage({ type: 'changed', docId: DOC_ID, source: 'pt-graph-window' });
+  await flush();
+  assert.equal(gwRefreshes(), 1, 'the window ignores its own broadcasts');
+  gwPeer.postMessage({ type: 'changed', docId: 'doc-other-window', source: 'other-window' });
+  await flush();
+  assert.equal(gwRefreshes(), 1, 'broadcasts for another document are ignored');
+  gwPeer.close();
+
+  // Degradation: without PTGraphConsole the window explains the missing module
+  // instead of throwing, and no channel message can crash it.
+  const gwNoConsoleEnv = createSandbox({ handlers: [] });
+  gwNoConsoleEnv.sandbox.URLSearchParams = URLSearchParams;
+  // The sandbox already loaded graph-console.js; hide it to exercise the
+  // degradation branch (`!global.PTGraphConsole`).
+  gwNoConsoleEnv.sandbox.PTGraphConsole = undefined;
+  const gwNoConsoleRoot = gwNoConsoleEnv.document.createElement('div');
+  gwNoConsoleRoot.id = 'gw-root';
+  gwNoConsoleEnv.document.body.appendChild(gwNoConsoleRoot);
+  gwNoConsoleEnv.sandbox.location.search = `?doc=${DOC_ID}`;
+  new vm.Script(windowSource, { filename: 'graph-window.js' }).runInContext(gwNoConsoleEnv.sandbox, { timeout: 5000 });
+  await flush();
+  assert.ok(findOne(gwNoConsoleRoot, (node) => hasClass(node, 'gw-missing')), 'a missing console degrades to the explanatory box');
+}
+
+console.log('test_graph_ops: PASS (mount/toolbar, create-node prompt+capture+parent+onRunPrompt, create-edge addEdge+auto-label 404 degradation, events/BroadcastChannel sync, select/live/refresh/expand/pop-out, destroy, failure+missing-view degradation, en i18n, file wiring, PT-20 purge/prefs wiring + graph-window broadcast refresh fallback)');

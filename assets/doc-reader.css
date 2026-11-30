@@ -226,6 +226,22 @@
   color: var(--dr-ink-soft);
 }
 
+/* table-of-contents row: title + printed page number on one line */
+.dr-toc-entry {
+  text-indent: 0;
+}
+
+.dr-kind-toc_entry[data-level="2"] .dr-toc-entry { padding-left: 1.6em; }
+.dr-kind-toc_entry[data-level="3"] .dr-toc-entry { padding-left: 3.2em; }
+.dr-kind-toc_entry[data-level="4"] .dr-toc-entry { padding-left: 4.6em; }
+
+.dr-toc-page {
+  margin-left: 0.5em;
+  color: var(--dr-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .dr-caption {
   color: var(--dr-muted);
 }

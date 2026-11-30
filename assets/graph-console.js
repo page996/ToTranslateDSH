@@ -420,14 +420,23 @@
       try { channel.postMessage(message); } catch (error) { /* channel closed */ }
     }
 
-    function notifyChanged(reason) {
+    /* Local change notification: onChanged(detail) + the page-level
+     * 'pt-graph-changed' CustomEvent, then the BroadcastChannel fan-out.
+     * PT-20 (S2): a refresh that followed a REMOTE write must notify the host
+     * page/listeners (so note titles and metadata converge) without re-posting
+     * to the channel: an echo would bounce between windows forever.
+     * `detail.remote` marks such a refresh for consumers. */
+    function notifyChanged(reason, options) {
+      var opts = options || {};
       var detail = { docId: docId, reason: reason || 'changed' };
+      if (opts.remote) detail.remote = true;
       if (onChanged) {
         try { onChanged(detail); } catch (error) { /* host callback errors are contained */ }
       }
       try {
         global.dispatchEvent(new global.CustomEvent('pt-graph-changed', { detail: detail }));
       } catch (error) { /* no CustomEvent in this environment */ }
+      if (opts.broadcast === false) return;
       postBroadcast({ type: 'changed', docId: docId, reason: detail.reason, source: instanceId });
     }
 
@@ -899,7 +908,11 @@
           if (onRunPrompt) {
             try {
               var pending = onRunPrompt({ noteId: noteId, prompt: prompt, seed: seed, parentId: parentId || null });
-              if (pending && typeof pending.catch === 'function') pending.catch(function () {});
+              if (pending && typeof pending.catch === 'function') {
+                // The host callback is async: a rejection must never disappear
+                // (the dialog is already closed, so the toast is the only signal).
+                pending.catch(function (error) { toast(describeError(error), 'warn'); });
+              }
             } catch (error) {
               toast(describeError(error), 'warn');
             }
@@ -1114,7 +1127,12 @@
           if (!data || data.type !== 'changed') return;
           if (data.source === instanceId) return;
           if (data.docId && docId && str(data.docId) !== docId) return;
-          void refresh();
+          // PT-20 (S2): after re-reading a remote change, notify the page/host
+          // listeners (note metadata/title convergence) but never re-broadcast.
+          void refresh().then(function () {
+            if (state.destroyed) return;
+            notifyChanged('remote-sync', { remote: true, broadcast: false });
+          });
         };
       } catch (error) {
         channel = null;

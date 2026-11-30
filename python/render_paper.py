@@ -52,7 +52,7 @@ except ImportError:  # pragma: no cover - older PyMuPDF
     import fitz  # type: ignore
 
 RENDERER_ID = "dsh-paper-translator/paper-render"
-RENDERER_VERSION = "2.1.0"
+RENDERER_VERSION = "2.2.0"
 
 DEFAULT_KATEX_BASE = "/paper-translator/assets/katex/"
 # Deprecated: display equations with LaTeX are always typeset with KaTeX (the
@@ -728,6 +728,12 @@ _BACK_MATTER_RE = re.compile(
     re.IGNORECASE,
 )
 _TERMINAL_PUNCT_RE = re.compile(r"[.!?。！？:：;；…»”\"'’）)\]]\s*$")
+# Front-matter title of a table of contents.  It is never numbered and never
+# starts the back-matter numbering rule (a TOC sits at the front of the paper).
+_CONTENTS_TITLE_RE = re.compile(
+    r"^\s*(?:table\s+of\s+contents|contents|目\s*录|目\s*次)\s*[:：]?\s*$",
+    re.IGNORECASE,
+)
 _CJK_RE = re.compile(r"[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]")
 
 
@@ -817,6 +823,13 @@ def _assign_heading_numbers(headings: list[dict], blocks: list[dict]) -> None:
         source_text = _clean_text(entry.get("source_text"))
         number_hint = _clean_text(entry.get("number"))
         position = block_positions.get(_clean_text(entry.get("id")))
+
+        # "Contents" is a front-matter label, not a numbered section: without
+        # this, the auto counter turned it into "1 目录" in front of the TOC.
+        if _CONTENTS_TITLE_RE.match(text) or _CONTENTS_TITLE_RE.match(source_text):
+            entry["display_number"] = ""
+            entry["text"] = text
+            continue
 
         if first_reference is not None and position is not None and position > first_reference:
             back_matter = True
@@ -1751,6 +1764,34 @@ def build_model(job_dir: str, extraction: dict, translations: dict) -> PaperMode
             model.entries.append({"kind": "caption", "id": block_id, "text": text})
             continue
 
+        if kind == "toc_entry":
+            # Table-of-contents row: the title is translated, the structural
+            # number and the printed page number are preserved verbatim so the
+            # rendered TOC keeps its dot-leader layout instead of collapsing
+            # into one unreadable translated paragraph.
+            translated = tr_text(block_id)
+            text = translated or _clean_text(block.get("text"))
+            if not text:
+                continue
+            if translated:
+                mark_translated(block_id)
+            level = block.get("level")
+            try:
+                level = int(level)
+            except (TypeError, ValueError):
+                level = 1
+            level = max(1, min(level, 4))
+            model.entries.append({
+                "kind": "toc_entry",
+                "id": block_id,
+                "level": level,
+                "number": _clean_text(block.get("number")),
+                "text": text,
+                "toc_page": _clean_text(block.get("toc_page")),
+                "translated": bool(translated),
+            })
+            continue
+
         # paragraph / other / unknown kinds -> body paragraph
         source_text = _clean_text(block.get("text"))
         translated = tr_text(block_id)
@@ -2153,6 +2194,40 @@ h2.sec:first-child, h3.sec:first-child { margin-top: 0; }
 }
 .sec-title { letter-spacing: 0.01em; }
 h2.sec.ref-heading { letter-spacing: 0.04em; }
+
+/* ------------------------------------------------------- table of contents */
+p.toc-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  margin: 0.35em 0;
+  text-align: left;
+  font-family: var(--font-sans);
+  break-inside: avoid;
+}
+p.toc-entry.toc-level-1 { margin-top: 1.05em; font-weight: 700; font-size: 1.02rem; }
+p.toc-entry.toc-level-2 { padding-left: 1.6em; }
+p.toc-entry.toc-level-3 { padding-left: 3.2em; font-size: 0.95rem; }
+p.toc-entry.toc-level-4 { padding-left: 4.6em; font-size: 0.92rem; }
+.toc-num {
+  flex: 0 0 auto;
+  min-width: 2.4em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.toc-title { flex: 0 1 auto; }
+.toc-leader {
+  flex: 1 1 auto;
+  min-width: 1.5em;
+  border-bottom: 1px dotted var(--ink-soft);
+  opacity: 0.55;
+  transform: translateY(-0.18em);
+}
+.toc-page {
+  flex: 0 0 auto;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ------------------------------------------------------------- paragraphs */
 p.para {
@@ -3101,6 +3176,41 @@ h2.sec:first-child, h3.sec:first-child, h4.sec:first-child { margin-top: 0; }
   font-variant-numeric: tabular-nums;
 }
 
+/* ------------------------------------------------------- table of contents */
+p.toc-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  margin: 1.1mm 0;
+  text-align: left;
+  font-size: 10pt;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+p.toc-entry.toc-level-1 { margin-top: 3mm; font-weight: 700; font-size: 12pt; }
+p.toc-entry.toc-level-2 { padding-left: 6mm; }
+p.toc-entry.toc-level-3 { padding-left: 12mm; font-size: 9.5pt; }
+p.toc-entry.toc-level-4 { padding-left: 17mm; font-size: 9pt; }
+.toc-num {
+  flex: 0 0 auto;
+  min-width: 9mm;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.toc-title { flex: 0 1 auto; }
+.toc-leader {
+  flex: 1 1 auto;
+  min-width: 6mm;
+  border-bottom: 0.5pt dotted var(--ink-soft);
+  opacity: 0.55;
+  transform: translateY(-0.6mm);
+}
+.toc-page {
+  flex: 0 0 auto;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
 /* -------------------------------------------------------------- paragraphs */
 p.para {
   margin: 1.8mm 0;
@@ -3776,6 +3886,25 @@ def render_html(model: PaperModel, katex_base: str, mode: str = "web") -> str:
             body_blocks.append(
                 f'<p class="caption caption-orphan">{_inline_html(entry.get("text", ""), model)}</p>'
             )
+        elif kind == "toc_entry":
+            level = int(entry.get("level", 1) or 1)
+            level = max(1, min(level, 4))
+            number = _clean_text(entry.get("number"))
+            toc_page = _clean_text(entry.get("toc_page"))
+            number_html = (
+                f'<span class="toc-num">{_esc(number)}</span>' if number else ""
+            )
+            page_html = (
+                f'<span class="toc-page">{_esc(toc_page)}</span>' if toc_page else ""
+            )
+            body_blocks.append(
+                f'<p class="toc-entry toc-level-{level}"'
+                f' id="blk-{_safe_id(entry.get("id"))}">'
+                f'{number_html}'
+                f'<span class="toc-title">{_inline_html(entry.get("text", ""), model)}</span>'
+                f'<span class="toc-leader" aria-hidden="true"></span>'
+                f"{page_html}</p>"
+            )
         elif kind == "runin":
             body_blocks.append(
                 f'<p class="para runin-heading" id="blk-{_safe_id(entry.get("id"))}">'
@@ -4021,6 +4150,17 @@ def render_markdown(model: PaperModel) -> str:
         elif kind == "caption":
             lines.append(f"*{_md_escape(entry.get('text', ''))}*")
             lines.append("")
+        elif kind == "toc_entry":
+            level = int(entry.get("level", 1) or 1)
+            level = max(1, min(level, 4))
+            number = _clean_text(entry.get("number"))
+            toc_page = _clean_text(entry.get("toc_page"))
+            indent = "  " * (level - 1)
+            prefix = f"{number} " if number else ""
+            suffix = f" ........ {toc_page}" if toc_page else ""
+            lines.append(
+                f"{indent}- {prefix}{_md_escape(entry.get('text', ''))}{suffix}"
+            )
         elif kind == "runin":
             lines.append(f"**{_md_escape(entry.get('text', ''))}**")
             lines.append("")
@@ -4280,6 +4420,19 @@ def _pdf_html(model: PaperModel) -> str:
             _pdf_table(entry, model, parts)
         elif kind == "caption":
             parts.append(f'<p class="caption">{_pdf_inline(entry.get("text", ""), model)}</p>')
+        elif kind == "toc_entry":
+            level = int(entry.get("level", 1) or 1)
+            level = max(1, min(level, 4))
+            number = _clean_text(entry.get("number"))
+            toc_page = _clean_text(entry.get("toc_page"))
+            prefix = f"{_esc(number)} " if number else ""
+            # PyMuPDF's story engine ignores dotted-leader pseudo elements; the
+            # literal leader keeps the fallback PDF TOC readable.
+            suffix = f" {'.' * 3} {_esc(toc_page)}" if toc_page else ""
+            parts.append(
+                f'<p class="toc toc-{level}">{prefix}'
+                f"{_pdf_inline(entry.get('text', ''), model)}{suffix}</p>"
+            )
         elif kind == "runin":
             parts.append(f'<p class="runin">{_pdf_inline(entry.get("text", ""), model)}</p>')
         else:

@@ -25,15 +25,15 @@ Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requi
 
 ## Install
 
-Current **Windows** release: **1.13.1**, built and published automatically from tag `v1.13.1` by
+Current **Windows** release: **1.14.0**, built and published automatically from tag `v1.14.0` by
 the [Windows release workflow](.github/workflows/release-windows.yml). macOS is released separately
-from the `macos-<version>` line: `dsh-paper-translator-1.13.1-macos.tgz` is produced after `main` is
-merged into `macos-1.13.1` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
+from the `macos-<version>` line: `dsh-paper-translator-1.14.0-macos.tgz` is produced after `main` is
+merged into `macos-1.14.0` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
 this version.
 
 Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-1. Download `dsh-paper-translator-1.13.1-windows.tgz` from the
+1. Download `dsh-paper-translator-1.14.0-windows.tgz` from the
    [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
 2. Install it as a local DSH package, for example:
    ```bash
@@ -61,7 +61,10 @@ The package is named `@page996/dsh-paper-translator`; npm registry publishing is
 ## What it does
 
 - **Formula-aware extraction** — PyMuPDF text-layer extraction in reading order, display-equation
-  detection from math fonts/geometry, and per-block reading styles that restore document structure.
+  detection from math fonts/geometry, and per-block reading styles that restore document structure;
+  table-of-contents pages are rebuilt into one translatable entry per row (leader-dotted TOC in the
+  output), and captions/figures are only recognised from real labels so body paragraphs are never
+  frozen into an untranslatable table/image crop.
   [Details](docs/DETAIL.md#formula-aware-extraction)
 - **Web-verified terminology** — one `web.search` per key term, a model-chosen term count, and a
   glossary of term / translation / domain / definition / usage / sources.
@@ -95,8 +98,11 @@ The package is named `@page996/dsh-paper-translator`; npm registry publishing is
   creation without copying files (reference-counted on delete; 100 entries per note root, 5000-char
   text preview).
   [Details](docs/DETAIL.md#persistent-file-memory)
-- **Document graph and evidence tree** — a host-authoritative note graph with tombstones and an
-  append-only mutation journal, plus a content-addressed evidence tree shared by all notes.
+- **Document graph and evidence tree** — a host-authoritative note graph with tombstones, an optional
+  permanent purge of an already-deleted node (its incident edges and backing note are removed; the
+  append-only mutation journal keeps the history), a “don't ask again until restart” delete
+  preference, and a content-addressed evidence tree shared by all notes. The graph has one home — the
+  workbench **图** tab and its popped-out window — and stays in sync with the notes pane.
   [Details](docs/DETAIL.md#document-graph-and-evidence-tree)
 - **Model settings and API keys** — translation and note-assistant models, the Default/Low/High/Max
   reasoning tier, unlimited-by-default budgets with generous presets, batching/concurrency, and

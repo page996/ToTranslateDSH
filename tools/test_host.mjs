@@ -349,8 +349,8 @@ if (!healthJson.ok || !healthJson.workspace) throw new Error('health payload mal
 if (healthJson.stageReasoning?.inlineRepair !== 'low') throw new Error('health misses the inline-stage reasoning budget');
 if (healthJson.usageAccounting !== true) throw new Error('health does not advertise usage accounting');
 if (healthJson.batchApi !== true) throw new Error('health does not advertise the batch API');
-if (healthJson.version !== '1.13.1') throw new Error(`health plugin version is ${healthJson.version}, expected 1.13.1`);
-if (healthJson.codegen !== 'v1.24.0-file-memory-100') throw new Error(`health codegen is ${healthJson.codegen}`);
+if (healthJson.version !== '1.14.0') throw new Error(`health plugin version is ${healthJson.version}, expected 1.14.0`);
+if (healthJson.codegen !== 'v1.25.0-toc-purge-ui-sync') throw new Error(`health codegen is ${healthJson.codegen}`);
 // PT-16: Model settings surface is advertised and the settings file is state only.
 if (healthJson.modelsApi?.version !== 1 || healthJson.modelsApi?.configurable !== true || typeof healthJson.modelsApi?.apiKeys !== 'object') {
   throw new Error(`health.modelsApi is malformed: ${JSON.stringify(healthJson.modelsApi)}`);

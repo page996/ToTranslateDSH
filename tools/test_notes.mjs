@@ -1154,6 +1154,59 @@ const stagedInjection = (await fsp.readdir(path.dirname(injectRaceFile))).filter
 assert.deepEqual(stagedInjection, [], 'recording the injection must not leave staging files');
 console.log('PT-13 note edgeInjection persistence/idempotency/public exposure ok');
 
+/* ------------- PT-20: markPurged (permanent note removal) ------------------ */
+// The backend of the graph `purgeNode` op: physically delete `nodes/<id>.json`
+// (default), refuse root notes, and make the store report a purged note as
+// missing everywhere (list/get/locate, also with includeDeleted) so the
+// read-driven graph backfill can never resurrect it. `physical:false` is the
+// fallback seam that writes a permanent `purged:true` record instead.
+const purgeDocId = 'doc-purge';
+const purgeDocDir = path.join(root, purgeDocId);
+await fsp.mkdir(purgeDocDir, { recursive: true });
+const purgeStore = createNoteStore({ resolveDocDir: async () => purgeDocDir, log: () => {} });
+const purgeRootNote = await purgeStore.createRoot(purgeDocId, { title: '永久移除根', seed: { quote: 'purge root seed' } });
+const purgeKeepNote = await purgeStore.createNode(purgeDocId, { rootId: purgeRootNote.id, parentId: purgeRootNote.id, title: '保留节点' });
+const purgeGoneNote = await purgeStore.createNode(purgeDocId, { rootId: purgeRootNote.id, parentId: purgeRootNote.id, title: '待永久移除' });
+const purgeGoneFile = path.join(purgeDocDir, 'notes', purgeRootNote.id, 'nodes', `${purgeGoneNote.id}.json`);
+assert.ok(await fsp.stat(purgeGoneFile).then((stat) => stat.isFile()), 'fixture: the note file exists');
+// Real workflow: tombstone first (graph removeNode), then purge (graph purgeNode).
+assert.equal(await purgeStore.markDeleted(purgeDocId, purgeGoneNote.id, { by: 'tester', reason: '先墓碑' }), true);
+assert.equal(await purgeStore.get(purgeDocId, purgeGoneNote.id, { includeDeleted: true }).then((note) => note.deleted), true);
+assert.equal(await purgeStore.markPurged(purgeDocId, purgeGoneNote.id), true);
+await assert.rejects(() => fsp.stat(purgeGoneFile), (error) => error.code === 'ENOENT', 'markPurged physically deletes the note file');
+assert.equal(await purgeStore.get(purgeDocId, purgeGoneNote.id), null, 'a purged note reads as missing');
+assert.equal(await purgeStore.get(purgeDocId, purgeGoneNote.id, { includeDeleted: true }), null, 'a purged note is not readable even with includeDeleted');
+assert.equal(await purgeStore.locate(purgeDocId, purgeGoneNote.id), null, 'a purged note cannot be located');
+const purgeList = await purgeStore.list(purgeDocId, { includeDeleted: true });
+assert.equal(purgeList.roots.flatMap((entry) => entry.nodes ?? []).some((note) => note.id === purgeGoneNote.id), false, 'the notes list never shows a purged note again');
+// The store keeps the root and the sibling note untouched.
+assert.equal((await purgeStore.get(purgeDocId, purgeKeepNote.id)).id, purgeKeepNote.id);
+assert.equal((await purgeStore.get(purgeDocId, purgeRootNote.id)).id, purgeRootNote.id);
+// Idempotent/missing semantics match markDeleted: false, no throw.
+assert.equal(await purgeStore.markPurged(purgeDocId, purgeGoneNote.id), false, 'purging an already removed note returns false');
+assert.equal(await purgeStore.markPurged(purgeDocId, 'note-missing0001'), false);
+// Root notes are refused: their folder hosts the note sessions/attachments.
+await assert.rejects(
+  () => purgeStore.markPurged(purgeDocId, purgeRootNote.id),
+  (error) => error.status === 400 && /root/i.test(String(error.message)),
+  'root notes cannot be purged',
+);
+assert.ok(await fsp.stat(path.join(purgeDocDir, 'notes', purgeRootNote.id, 'root.json')).then((stat) => stat.isFile()), 'the refused root file is untouched');
+// Non-physical fallback: the file stays, but the record is permanently hidden.
+const purgeFlaggedNote = await purgeStore.createNode(purgeDocId, { rootId: purgeRootNote.id, parentId: purgeRootNote.id, title: '标记移除' });
+const purgeFlaggedFile = path.join(purgeDocDir, 'notes', purgeRootNote.id, 'nodes', `${purgeFlaggedNote.id}.json`);
+assert.equal(await purgeStore.markPurged(purgeDocId, purgeFlaggedNote.id, { physical: false }), true);
+assert.ok(await fsp.stat(purgeFlaggedFile).then((stat) => stat.isFile()), 'the fallback keeps the file');
+const purgeFlaggedRaw = JSON.parse(await fsp.readFile(purgeFlaggedFile, 'utf8'));
+assert.equal(purgeFlaggedRaw.purged, true, 'the fallback writes an explicit purged record');
+assert.equal(typeof purgeFlaggedRaw.purgedAt, 'string');
+assert.equal(await purgeStore.get(purgeDocId, purgeFlaggedNote.id, { includeDeleted: true }), null);
+assert.equal(await purgeStore.locate(purgeDocId, purgeFlaggedNote.id), null);
+assert.equal((await purgeStore.list(purgeDocId, { includeDeleted: true })).roots.flatMap((entry) => entry.nodes ?? []).some((note) => note.id === purgeFlaggedNote.id), false);
+assert.equal(await purgeStore.markPurged(purgeDocId, purgeFlaggedNote.id, { physical: false }), true, 're-flagging a purged record is idempotent');
+assert.equal(await purgeStore.markRestored(purgeDocId, purgeFlaggedNote.id), false, 'a purged record can never be restored');
+console.log('PT-20 notes-store markPurged physical delete/root refusal/hide-from-list+get+locate/fallback flag ok');
+
 // Root limit is enforced by the store (MAX_ROOTS), not silently ignored.
 const limitDocDir = path.join(root, 'doc-limit');
 await fsp.mkdir(limitDocDir, { recursive: true });
@@ -1168,5 +1221,5 @@ await assert.rejects(
 console.log('root limit enforced at', limitStore.maxRoots);
 
 await fsp.rm(root, { recursive: true, force: true });
-console.log('test_notes: PASS (store layout/edge, session create/policy/stream/tool/usage, reuse, busy lock, stop, transcript, skill-context injection/bytes/order, base-vs-workflow, full-text-unlimited, transcript prefix strip (skill/graph/edge/evidence combined + edge-led), todo-write live/transcript, automatic titles/titleSource/updateTitle, state()/events() transcript read, legacy inspect fallback, history-only fallback, bounded pagination, lazy legacy-title migration/idempotency/write-failure degradation, PT-11 tombstones/restore/includeDeleted/reparent/deleted-parent guards/concurrent same-file writes, PT-13 edgeInjection record/idempotency/atomic/public exposure)');
+console.log('test_notes: PASS (store layout/edge, session create/policy/stream/tool/usage, reuse, busy lock, stop, transcript, skill-context injection/bytes/order, base-vs-workflow, full-text-unlimited, transcript prefix strip (skill/graph/edge/evidence combined + edge-led), todo-write live/transcript, automatic titles/titleSource/updateTitle, state()/events() transcript read, legacy inspect fallback, history-only fallback, bounded pagination, lazy legacy-title migration/idempotency/write-failure degradation, PT-11 tombstones/restore/includeDeleted/reparent/deleted-parent guards/concurrent same-file writes, PT-13 edgeInjection record/idempotency/atomic/public exposure, PT-20 markPurged physical delete/root refusal/hidden from list+get+locate/fallback purged flag/unrestorable)');
 process.exit(0);
