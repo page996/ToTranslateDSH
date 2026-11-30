@@ -5,7 +5,7 @@
 This plugin runs locally: Python (with PyMuPDF) extracts and renders the paper, and a
 Chromium-family browser prints the final PDF. Platform support therefore depends on what the
 machine provides, and it is described here in **evidence layers** instead of a binary
-supported/unsupported label. This page describes release **1.14.0**.
+supported/unsupported label. This page describes release **1.14.1**.
 
 ## Support matrix
 

@@ -25,15 +25,15 @@ Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requi
 
 ## Install
 
-Current **Windows** release: **1.14.0**, built and published automatically from tag `v1.14.0` by
+Current **Windows** release: **1.14.1**, built and published automatically from tag `v1.14.1` by
 the [Windows release workflow](.github/workflows/release-windows.yml). macOS is released separately
-from the `macos-<version>` line: `dsh-paper-translator-1.14.0-macos.tgz` is produced after `main` is
-merged into `macos-1.14.0` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
+from the `macos-<version>` line: `dsh-paper-translator-1.14.1-macos.tgz` is produced after `main` is
+merged into `macos-1.14.1` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
 this version.
 
 Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-1. Download `dsh-paper-translator-1.14.0-windows.tgz` from the
+1. Download `dsh-paper-translator-1.14.1-windows.tgz` from the
    [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
 2. Install it as a local DSH package, for example:
    ```bash
