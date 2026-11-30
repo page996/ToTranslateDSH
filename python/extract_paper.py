@@ -217,6 +217,10 @@ class Block:
     block_id: str = ""
     lines: List = field(default_factory=list, repr=False)
     code_lang: str = ""
+    # Table-of-contents entry: the printed page number the entry points at.
+    # Only ``kind="toc_entry"`` blocks carry it; the title lives in ``text`` and
+    # the section number in ``number``.
+    toc_page: str = ""
     # PT-06: per-block reading style for ReaderModelV2 (additive field; existing
     # consumers of extraction.json are unaffected).
     style: Optional[dict] = field(default=None, repr=False)
@@ -243,6 +247,8 @@ class Block:
             out["table"] = self.table
         if self.code_lang:
             out["code_lang"] = self.code_lang
+        if self.toc_page:
+            out["toc_page"] = self.toc_page
         return out
 
 
@@ -397,6 +403,8 @@ def infer_block_style(kind: str, level: int = 0) -> dict:
         )
     elif kind == "paragraph":
         style.update(align="justify")
+    elif kind == "toc_entry":
+        style.update(size=0.95, align="left", lineHeight=1.35)
     elif kind == "caption":
         style.update(size=0.82, align="center", italic=True)
     elif kind == "reference":
@@ -683,6 +691,7 @@ class Extractor:
         self.equations = 0
         self.figures = 0
         self.tables = 0
+        self.toc_pages = 0
         self.unknown_math = 0
         self.inline_issues: List[str] = []
         self.sample_inline = ""
@@ -912,6 +921,252 @@ class Extractor:
             return True
         return fl.rect_overlap_ratio(line.bbox, rect) > 0.5
 
+    # -- table-of-contents pages --------------------------------------------
+    #
+    # A TOC page is a two-column (or one-column) grid of "number title ... page"
+    # rows.  Its fragments are tiny and the dot leaders are either text or vector
+    # rules, so the generic paragraph grouper merged every subsection line into
+    # one block and stranded the right-aligned page numbers as separate numeric
+    # paragraphs (the renderer then dropped them as page numbers).  The result
+    # was an unreadable TOC in the translated document.  Reconstruct the entries
+    # deterministically instead: one ``toc_entry`` block per row with the title
+    # as translatable text, plus the structural number/level/page fields the
+    # renderer needs.
+    _TOC_HEADING_TEXTS = frozenset(
+        {"contents", "table of contents", "目 录", "目录", "目錄", "目 次"}
+    )
+    _TOC_LEADER_RE = re.compile(r"(?:\.\s*){3,}|…{2,}|·{3,}")
+    _TOC_FUSED_RE = re.compile(
+        r"^(?P<num>\d{1,3}(?:\.\d{1,3})*|[A-Z](?:\.\d{1,3})*)\s+(?P<title>\S.*)$"
+    )
+
+    @staticmethod
+    def _strip_toc_leaders(text: str) -> str:
+        """Remove dot-leader runs (text or separated dots) from a TOC fragment."""
+        value = str(text or "")
+        value = re.sub(r"(?:\s*\.){3,}\s*$", "", value)
+        value = re.sub(r"\s*…{2,}\s*$", "", value)
+        value = re.sub(r"(?:\s*·){3,}\s*$", "", value)
+        return re.sub(r"[ \t]+", " ", value).strip()
+
+    def _toc_page_blocks(
+        self, page: pp.PageData, kept: Sequence[pp.Line], leading: float
+    ) -> Optional[List[Block]]:
+        """Return reconstructed TOC blocks, or None when the page is not a TOC."""
+        rows: List[dict] = []
+        # Group every fragment that shares a baseline into one visual row.  A
+        # TOC row is "number | title + dot leaders | page number", and the three
+        # fragments are separated by wide gaps (the page number sits at the right
+        # margin), so merge_row_lines_with_members() cannot be used: it keeps
+        # gap-separated fragments apart and the page number would become its own
+        # row.  Group by baseline/overlap only.
+        for line in sorted(kept, key=lambda item: (item.y0, item.x0)):
+            text = line.text.strip()
+            if not text or line.is_rotated:
+                continue
+            placed = False
+            for row in rows:
+                anchor = row["members"][0]
+                min_height = min(anchor.height, line.height)
+                if min_height <= 0:
+                    continue
+                overlap = min(anchor.y1, line.y1) - max(anchor.y0, line.y0)
+                if overlap < 0.55 * min_height:
+                    continue
+                max_size = max(
+                    anchor.metrics().base_size, line.metrics().base_size
+                )
+                if abs(anchor.baseline - line.baseline) > 0.9 * max(1.0, max_size):
+                    continue
+                row["members"].append(line)
+                placed = True
+                break
+            if not placed:
+                rows.append({"members": [line]})
+        for row in rows:
+            row["members"].sort(key=lambda line: (line.x0, line.y0))
+            row["y"] = min(line.y0 for line in row["members"])
+            row["x"] = min(line.x0 for line in row["members"])
+        if len(rows) < 3:
+            return None
+        rows.sort(key=lambda row: (row["y"], row["x"]))
+        page_width = float(page.width)
+        page_count = int(self.source.get("page_count") or 0) or page.number
+
+        heading_rows: List[Tuple[float, List[pp.Line]]] = []
+        entry_rows: List[dict] = []
+        for row in rows:
+            y0, x0, members = row["y"], row["x"], row["members"]
+            texts = [m.text.strip() for m in members]
+            norm = re.sub(r"\s+", " ", " ".join(texts)).strip().lower()
+            if norm in self._TOC_HEADING_TEXTS:
+                heading_rows.append((y0, members))
+                continue
+            # Right-aligned page number: a bare 1-3 digit fragment in the right
+            # half of the page/column, or (fallback) a trailing number after a
+            # dot-leader run inside a single fragment.
+            page_member: Optional[pp.Line] = None
+            toc_page = ""
+            for member in reversed(members):
+                token = member.text.strip()
+                if re.fullmatch(r"\d{1,3}", token) and member.x0 >= 0.40 * page_width:
+                    page_member = member
+                    toc_page = token
+                    break
+            rest = [m for m in members if m is not page_member]
+            rest = [
+                m for m in rest
+                if self._strip_toc_leaders(m.text) or not self._TOC_LEADER_RE.search(m.text)
+            ]
+            head_text = " ".join(m.text.strip() for m in rest).strip()
+            if not toc_page and len(rest) == 1:
+                fused = re.match(
+                    r"^(?P<head>.*?)(?P<dots>(?:\s*\.){3,}|\s*…{2,})\s*(?P<num>\d{1,3})$",
+                    rest[0].text.strip(),
+                )
+                if fused is not None:
+                    toc_page = fused.group("num")
+                    head_text = fused.group("head").strip()
+            if not toc_page:
+                # A wrapped title continuation (no page number of its own) is
+                # folded into the previous entry by the caller below.
+                entry_rows.append(
+                    {
+                        "y": y0,
+                        "x": x0,
+                        "members": members,
+                        "title": "",
+                        "number": "",
+                        "toc_page": "",
+                    }
+                )
+                continue
+            head = self._strip_toc_leaders(head_text)
+            if not head:
+                continue
+            number = ""
+            title = head
+            fused_match = self._TOC_FUSED_RE.match(head)
+            if fused_match is not None:
+                number = fused_match.group("num")
+                title = fused_match.group("title").strip()
+            title = self._strip_toc_leaders(title)
+            if not title or not any(char.isalpha() for char in title):
+                continue
+            # A printed TOC page number is a page of this PDF, never a column of
+            # scores: two-column body pages and results tables otherwise look
+            # like "entry + right-aligned number" rows (GPT-3 page 8 table,
+            # DPO/CoT tables).
+            try:
+                printed_page = int(toc_page)
+            except (TypeError, ValueError):
+                continue
+            if printed_page < 1 or printed_page > page_count:
+                continue
+            if len(title.split()) > 24:
+                continue
+            level = 1 + number.count(".") if number else 1
+            level = max(1, min(level, 4))
+            entry_rows.append(
+                {
+                    "y": y0,
+                    "x": x0,
+                    "members": members,
+                    "title": title,
+                    "number": number,
+                    "toc_page": toc_page,
+                    "level": level,
+                }
+            )
+
+        entries = [row for row in entry_rows if row["toc_page"]]
+        if not entries:
+            return None
+        # Fold wrapped continuations into the preceding entry.
+        ordered_rows = sorted(entry_rows, key=lambda row: (row["y"], row["x"]))
+        merged_entries: List[dict] = []
+        for row in ordered_rows:
+            if row["toc_page"]:
+                merged_entries.append(row)
+                continue
+            if not merged_entries:
+                continue
+            previous = merged_entries[-1]
+            if row["y"] - previous["y"] > max(2.4 * leading, 18.0):
+                continue
+            continuation = self._strip_toc_leaders(
+                " ".join(m.text.strip() for m in row["members"])
+            )
+            if not continuation:
+                continue
+            previous["title"] = f"{previous['title']} {continuation}".strip()
+            previous["members"] = previous["members"] + row["members"]
+        entries = merged_entries
+
+        has_contents_heading = bool(heading_rows)
+        if not has_contents_heading and not (
+            len(entries) >= 8 and page.number <= 3
+        ):
+            # A TOC page is announced by its "Contents"/"目录" heading.  Without
+            # it only a very early front-matter page packed with entries may
+            # stand in; body pages full of two-column tables/results must never
+            # be reconstructed as a TOC.
+            return None
+        if len(entries) < 3:
+            return None
+
+        # Reading order: one column keeps the vertical order; a multi-column TOC
+        # is read column by column.  Assign rows to the detected columns by the
+        # x-position of their title fragment.
+        layout = pp.detect_columns(list(kept), page_width)
+        if layout.is_multi:
+            columns = layout.columns
+
+            def column_of(row: dict) -> int:
+                center = (row["x"] + max(m.x1 for m in row["members"])) / 2.0
+                best = (0, -1.0)
+                for index, (c0, c1) in enumerate(columns):
+                    overlap = min(center, c1) - max(center, c0)
+                    if overlap > best[1]:
+                        best = (index, overlap)
+                return best[0]
+
+            entries.sort(key=lambda row: (column_of(row), row["y"], row["x"]))
+        else:
+            entries.sort(key=lambda row: (row["y"], row["x"]))
+
+        blocks: List[Block] = []
+        for y0, members in sorted(heading_rows, key=lambda item: item[0]):
+            text = re.sub(
+                r"\s+", " ", " ".join(m.text.strip() for m in members)
+            ).strip()
+            if not text:
+                continue
+            block = Block(
+                kind="heading", page=page.number, bbox=union_bbox_lines(members), text=text
+            )
+            block.level = 1
+            block.lines = list(members)
+            blocks.append(block)
+        for row in entries:
+            block = Block(
+                kind="toc_entry",
+                page=page.number,
+                bbox=union_bbox_lines(row["members"]),
+                text=row["title"],
+            )
+            block.number = str(row["number"] or "")
+            block.level = int(row.get("level") or 1)
+            block.toc_page = str(row["toc_page"] or "")
+            block.lines = list(row["members"])
+            blocks.append(block)
+        self.toc_pages += 1
+        self.warnings.append(
+            f"page {page.number}: reconstructed table of contents "
+            f"({len(entries)} entries)"
+        )
+        return blocks
+
     def process_page(self, page: pp.PageData, doc) -> List[Block]:
         body_size, leading = pp.estimate_body_stats(page.lines)
         # PT-06 style pass reuses the per-page estimates + column layout that
@@ -950,6 +1205,14 @@ class Extractor:
         kept = [line for line in page.lines if id(line) not in removed and not line.is_rotated]
         if not kept and (page.images or page.drawings):
             self.warnings.append(f"page {page.number}: no extractable text (scanned page?)")
+
+        # --- table-of-contents pages --------------------------------------
+        # The TOC is reconstructed before the generic flow grouper: its rows are
+        # "number title ... page" grids whose fragments must stay per-entry and
+        # whose right-aligned page numbers must not become stray paragraphs.
+        toc_blocks = self._toc_page_blocks(page, kept, leading)
+        if toc_blocks is not None:
+            return toc_blocks
 
         # --- captions ------------------------------------------------------
         captions = fl.find_captions(page, leading)

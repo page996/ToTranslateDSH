@@ -534,7 +534,7 @@ export function apply(ctx, rawConfig = {}) {
   const uploadsRoot = path.join(stateRoot, 'uploads');
   const batchesRoot = path.join(stateRoot, 'batches');
   const token = crypto.randomBytes(24).toString('base64url');
-  const pluginVersion = '1.13.1';
+  const pluginVersion = '1.14.0';
   const jobs = new Map();
   const batches = new Map();
   const queue = [];
@@ -670,7 +670,22 @@ export function apply(ctx, rawConfig = {}) {
     // (0 disables the block); a getter keeps it live between plugin reloads.
     contextBudgetBytes: () => modelSettings.noteContextBudgets().graph,
     // PT-11 §2.5: tombstones must reach backfill, so deleted notes are listed too.
-    resolveNotes: async (documentId) => noteStore.list(documentId, { includeDeleted: true }),
+    // PT-20: a purged note must never reach the read-driven reconstruction again:
+    // the store already hides purged records, and this second filter keeps a
+    // backfill from resurrecting a tombstone even if a custom store leaks one.
+    resolveNotes: async (documentId) => {
+      const listed = await noteStore.list(documentId, { includeDeleted: true });
+      return {
+        ...listed,
+        roots: (Array.isArray(listed.roots) ? listed.roots : [])
+          .filter((root) => root && root.purged !== true)
+          .map((root) => ({
+            ...root,
+            nodes: (Array.isArray(root.nodes) ? root.nodes : [])
+              .filter((node) => node && node.purged !== true),
+          })),
+      };
+    },
     // PT-08 §H2 (G11): GraphPatch `updateNode {title}` is applied atomically by
     // graph.js and then written back into the backing note JSON as a manual
     // title, so `GET .../notes` and the graph always agree.
@@ -695,6 +710,9 @@ export function apply(ctx, rawConfig = {}) {
       });
     },
     noteReparent: async (documentId, noteId, parentId) => noteStore.updateParent(documentId, noteId, parentId),
+    // PT-20: `purgeNode` permanently removes the backing note file (physical
+    // delete; root notes are refused by the store) so backfill stays clean.
+    notePurge: async (documentId, noteId) => noteStore.markPurged(documentId, noteId),
     audit,
   });
   // B6: document-level public evidence tree shared by every note of the document.
@@ -3275,6 +3293,28 @@ export function apply(ctx, rawConfig = {}) {
     };
   }
 
+  /* ------------------------------------ PT-20 graph UI process-local prefs */
+  // The graph delete dialog offers "don't ask again until restart". That switch
+  // is deliberately MEMORY ONLY: a plugin reload / process exit resets it to the
+  // defaults (never localStorage, never a file, so it cannot survive a restart).
+  // It is a UI convenience, never business truth; the graph client reads it with
+  // GET and stores it with PUT. Values are global to this plugin run because
+  // every graph surface (sidebar, tab, popup window) shares the same host.
+  const GRAPH_UI_PREFS_API_VERSION = 1;
+  const GRAPH_UI_PREFS_BODY_MAX_BYTES = 4 * 1024;
+  const graphUiPrefs = { skipDeleteConfirm: false };
+
+  /** Public GET/PUT payload (process-local, non-persistent). */
+  function graphUiPrefsPayload() {
+    return {
+      ok: true,
+      apiVersion: GRAPH_UI_PREFS_API_VERSION,
+      persistent: false,
+      scope: 'process',
+      prefs: { skipDeleteConfirm: graphUiPrefs.skipDeleteConfirm === true },
+    };
+  }
+
   /**
    * Validate one optional `{docId?, jobId?}` field of an active-view PUT.
    * Returns `{provided:false}` when the key is absent, `{provided:true,value:null}`
@@ -3801,6 +3841,9 @@ export function apply(ctx, rawConfig = {}) {
         // PT-07 §C1: process-local active view API (which paper is open in the
         // viewer). Memory only, reset by a plugin reload/process exit.
         activeView: { apiVersion: 1, persistent: false, scope: 'process' },
+        // PT-20: process-local graph UI preferences (same reset semantics as the
+        // active view: memory only, no file, no push channel).
+        graphUiPrefs: { apiVersion: 1, persistent: false, scope: 'process', keys: ['skipDeleteConfirm'] },
         katex: true,
         targetLang: config.targetLang,
         provider: config.provider || null,
@@ -3928,6 +3971,8 @@ export function apply(ctx, rawConfig = {}) {
             removeEdge: true,
             reparent: true,
             pruneKeep: true,
+            // PT-20: permanent removal of an already-tombstoned node (+ edges).
+            purge: true,
             policies: ['refuse', 'cascade', 'prune'],
             notesTombstone: true,
             audit: 'graph/audit.jsonl',
@@ -3939,9 +3984,11 @@ export function apply(ctx, rawConfig = {}) {
           ui: {
             compact: true,
             liveStatus: true,
-            mutations: ['removeNode', 'restoreNode', 'removeEdge', 'reparentNode', 'updateNode', 'updateEdge'],
+            mutations: ['removeNode', 'restoreNode', 'removeEdge', 'reparentNode', 'updateNode', 'updateEdge', 'purgeNode'],
             auditPanel: true,
             showDeleted: true,
+            // PT-20: "don't ask again until restart" is a process-local host pref.
+            prefs: ['skipDeleteConfirm'],
           },
           // PT-15: relationship labels on edges + the graph-console operations
           // (create node/edge from the graph, pop the graph out into its own
@@ -4081,7 +4128,7 @@ export function apply(ctx, rawConfig = {}) {
         })(),
         // Reload probe for the universal-acceptance batch: HMR recomposition
         // must expose the current linked-package code generation.
-        codegen: 'v1.24.0-file-memory-100',
+        codegen: 'v1.25.0-toc-purge-ui-sync',
         vision,
         tokenProtected: true,
       });
@@ -4217,6 +4264,31 @@ export function apply(ctx, rawConfig = {}) {
         }
       }
       return sendError(res, 405, 'method not allowed');
+    }
+    // ---- PT-20 graph UI preferences: process-local toggles shared by every
+    // graph surface of this plugin run ("本次启动不再提示" / "don't ask again until
+    // restart"). Memory only; no push channel — clients GET on mount and PUT on
+    // change, and a plugin reload simply resets the defaults.
+    if (pathname === '/paper-translator/api/graph-ui-prefs' && method === 'GET') {
+      return sendJson(res, 200, graphUiPrefsPayload());
+    }
+    if (pathname === '/paper-translator/api/graph-ui-prefs' && method === 'PUT') {
+      let body;
+      try {
+        body = await readJsonBody(req, GRAPH_UI_PREFS_BODY_MAX_BYTES);
+      } catch (error) {
+        return sendError(res, /exceeds/.test(String(error?.message)) ? 413 : (error.status ?? 400), error.message);
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return sendError(res, 400, 'graph-ui-prefs body must be a JSON object');
+      }
+      // Only the known boolean switch is accepted; a wrong type is a 400 and
+      // never coerced, so a typo cannot silently disable the confirmation.
+      if (typeof body.skipDeleteConfirm !== 'boolean') {
+        return sendError(res, 400, 'skipDeleteConfirm must be a boolean');
+      }
+      graphUiPrefs.skipDeleteConfirm = body.skipDeleteConfirm === true;
+      return sendJson(res, 200, graphUiPrefsPayload());
     }
     // ---- viewer state for the standalone workbench window: window geometry and
     // reader toggles shared across browser engines (Electron page <-> system

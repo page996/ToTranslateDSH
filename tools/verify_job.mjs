@@ -333,7 +333,7 @@ if (!glossary.length) {
 // translations at all).  Every text block the pipeline promises to translate
 // must have an entry (a failed batch still stores the source text as fallback,
 // so a missing entry is a broken pipeline, not a quality opinion).
-const TRANSLATABLE_KINDS = new Set(['title', 'abstract', 'heading', 'paragraph', 'caption', 'other']);
+const TRANSLATABLE_KINDS = new Set(['title', 'abstract', 'heading', 'paragraph', 'caption', 'other', 'toc_entry']);
 const translatable = blocks.filter(
   (block) => block && block.id && TRANSLATABLE_KINDS.has(String(block.kind ?? ''))
     && typeof block.text === 'string' && block.text.trim().length > 0,
@@ -540,7 +540,7 @@ if (job?.result?.qualityGate) {
   const untranslatedIds = translations?.meta?.untranslatedIds;
   check(Array.isArray(untranslatedIds), 'translations.meta.untranslatedIds is missing');
   const untranslatedSet = new Set(Array.isArray(untranslatedIds) ? untranslatedIds.map(String) : []);
-  const shouldTranslate = blocks.filter((block) => ['title', 'abstract', 'heading', 'paragraph', 'caption', 'other'].includes(String(block.kind)) && String(block.text ?? '').trim());
+  const shouldTranslate = blocks.filter((block) => ['title', 'abstract', 'heading', 'paragraph', 'caption', 'other', 'toc_entry'].includes(String(block.kind)) && String(block.text ?? '').trim());
   const untranslatedCount = shouldTranslate.filter((block) => untranslatedSet.has(String(block.id))).length;
   const untranslatedRate = shouldTranslate.length ? untranslatedCount / shouldTranslate.length : 0;
   check(untranslatedRate <= 0.02,

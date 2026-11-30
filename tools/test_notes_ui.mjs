@@ -236,29 +236,29 @@ const html = await read('assets/workbench.html');
 const workbenchJs = await read('assets/workbench.js');
 const workbenchCss = await read('assets/workbench.css');
 const notesCss = await read('assets/workbench-notes.css');
+const graphConsoleJs = await read('assets/graph-console.js');
 const docReaderJs = await read('assets/doc-reader.js');
 const compareJs = await read('assets/compare.js');
 
 {
   const versions = [...html.matchAll(/\?v=([A-Za-z0-9._-]+)/g)].map((match) => match[1]);
   assert.ok(versions.length >= 14, `expected every asset to be versioned, saw ${versions.length}`);
-  assert.deepEqual([...new Set(versions)], ['20261129-pt19'], 'asset version must be unified');
+  assert.deepEqual([...new Set(versions)], ['20261130-pt20'], 'asset version must be unified');
   assert.ok(!html.includes('20261115-pt12'), 'the old asset version must be gone');
 }
 
 {
+  // PT-20: the side-by-side notes graph panel was removed. The chat container
+  // (wb-notes-split) stays; the graph lives only in the independent "图" tab and
+  // the popped-out graph window.
   const requiredIds = [
     'wb-notes-split',
-    'wb-notes-graph-pane',
-    'wb-notes-graph-resizer',
-    'wb-notes-graph-toggle',
-    'wb-notes-graph-new',
-    'wb-notes-graph-edge',
-    'wb-notes-graph-refresh',
-    'wb-notes-graph-expand',
-    'wb-notes-graph-popout',
-    'wb-notes-graph-collapse',
-    'wb-notes-graph',
+    'wb-notes-pane',
+    'wb-graph-panel',
+    'wb-graph-view',
+    'wb-graph-refresh',
+    'wb-graph-export',
+    'wb-graph-popout',
     'wb-notes-attach',
     'wb-notes-attach-input',
     'wb-notes-attach-chips',
@@ -276,8 +276,47 @@ const compareJs = await read('assets/compare.js');
   assert.ok(scriptTag('doc-reader.js') >= 0 && scriptTag('doc-reader.js') < scriptTag('compare.js'), 'doc-reader.js must load before compare.js');
   assert.ok(scriptTag('notes-refs.js') > scriptTag('compare.js'), 'notes-refs.js loads after the reader adapter');
   assert.ok(scriptTag('notes-refs.js') < scriptTag('workbench.js'), 'notes-refs.js must load before workbench.js');
-  assert.ok(scriptTag('graph-console.js') >= 0, 'the graph console module must be loaded');
+  assert.ok(scriptTag('graph-console.js') >= 0, 'the graph console module must still be loaded (graph-window contract)');
   assert.ok(scriptTag('graph-console.js') < scriptTag('workbench.js'), 'graph-console.js must load before workbench.js');
+
+  // The removed side-by-side graph panel must be gone from every layer, not just
+  // visually hidden: no DOM, no CSS, no JS state/listeners.
+  for (const id of [
+    'wb-notes-graph-pane',
+    'wb-notes-graph-resizer',
+    'wb-notes-graph-toggle',
+    'wb-notes-graph-new',
+    'wb-notes-graph-edge',
+    'wb-notes-graph-refresh',
+    'wb-notes-graph-expand',
+    'wb-notes-graph-popout',
+    'wb-notes-graph-collapse',
+    'wb-notes-graph-status',
+  ]) {
+    assert.ok(!html.includes(`id="${id}"`), `workbench.html still contains the removed graph panel id #${id}`);
+    assert.ok(!workbenchJs.includes(id), `workbench.js still references the removed graph panel id #${id}`);
+  }
+  assert.ok(!html.includes('id="wb-notes-graph"'), 'the compact graph host must be removed');
+  assert.ok(!workbenchJs.includes("'wb-notes-graph'"), 'workbench.js must not look up the removed compact graph host');
+  for (const marker of ['PTGraphConsole.mount(', 'pt.notesGraphWidth', 'pt.notesGraphConsole', 'notesGraphWidth']) {
+    assert.ok(!workbenchJs.includes(marker), `workbench.js must no longer mount/configure the compact console: ${marker}`);
+  }
+  for (const marker of ['.notes-graph-panel', '.notes-graph-resizer', '.notes-graph-host', 'data-narrow', 'resizing-graph']) {
+    assert.ok(!workbenchCss.includes(marker), `workbench.css still styles the removed graph panel: ${marker}`);
+  }
+  assert.ok(workbenchCss.includes('.notes-split'), 'the chat container styles must stay');
+  assert.ok(workbenchCss.includes('.notes-chat'), 'the chat column styles must stay');
+
+  // The pop-out entry moved to the graph tab toolbar and keeps the same
+  // openGraphWindow policy (graph-window.html + doc/lang params).
+  assert.ok(workbenchJs.includes('els.graphPopout'), 'the graph tab pop-out button must be wired');
+  assert.ok(workbenchJs.includes("t('graphPopOut')") && workbenchJs.includes("t('graphPopOutTitle')"),
+    'the pop-out button copy must come from the i18n dictionary');
+  assert.ok(workbenchJs.includes("function openGraphWindow()"), 'openGraphWindow must stay the single pop-out policy');
+  assert.ok(workbenchJs.includes("'graph-window.html'"), 'the pop-out must target graph-window.html');
+  // "Expand to the graph tab" semantics are preserved for host surfaces.
+  assert.match(workbenchJs, /function expandNotesGraph\(\)[\s\S]{0,200}setSidebarPanel\('graph'\)/,
+    'expandNotesGraph must keep the setSidebarPanel("graph") semantics');
 }
 
 {
@@ -287,25 +326,72 @@ const compareJs = await read('assets/compare.js');
   assert.ok((workbenchJs.match(/clearNotesSelection\(\)/g) || []).length >= 5, 'every injection path must clear the chip');
   assert.ok(workbenchJs.includes('persistedSelection'), 'the send path must remember the selection for retry');
   assert.ok(workbenchJs.includes("className = 'sel-close'"), 'the selection chip needs a close button');
-  assert.ok(workbenchJs.includes('clearCompareMenu();\n        try {'), 'documented menu actions close the menu and run guarded');
+  assert.ok(workbenchJs.includes('void runMenuAction(action.label, action.run);'),
+    'documented menu actions close the menu and run through the guarded wrapper');
 
   // §4.4 graph wiring
   for (const marker of [
-    'PTGraphConsole',
-    'pt.notesGraphWidth',
-    'captureSelection',
     'pt-graph-changed',
-    'openCreateNode',
-    'openCreateEdge',
     'graph-window.html',
-    "storageKey: 'pt.notesGraphConsole'",
+    'onGraphChangedEvent',
+    'wireGraphBroadcast',
+    'notifyGraphChanged',
     // §4.7 post-turn naming frame (after turn-end, before done)
     "case 'naming'",
     'applyNamingEvent',
     'scheduleNamingRefresh',
   ]) {
-    assert.ok(workbenchJs.includes(marker), `workbench.js is missing graph-console wiring: ${marker}`);
+    assert.ok(workbenchJs.includes(marker), `workbench.js is missing graph wiring: ${marker}`);
   }
+
+  // PT-20 (S5): the done frame's graphSync result is consumed, not dropped.
+  assert.ok(workbenchJs.includes('applyGraphSyncResult(event.graphSync)'), 'the done frame must consume event.graphSync');
+  assert.ok(workbenchJs.includes('function applyGraphSyncResult(sync)'), 'a single graph-sync handler is required');
+  assert.ok(workbenchJs.includes("sync.skipped === 'deleted'"), 'a skipped deleted graph sync must converge the chat panel');
+  assert.ok(workbenchJs.includes("noteGraphSyncFailed"), 'a failed graph sync must be reported visibly');
+
+  // PT-20 (S3): the active-note metadata refresh must read tombstones and reset
+  // the chat panel when the open note was deleted.
+  assert.match(workbenchJs, /async function refreshActiveNoteMeta\(\)[\s\S]{0,600}?includeDeleted=1/,
+    'refreshActiveNoteMeta must use includeDeleted=1');
+  assert.ok(workbenchJs.includes('function resetDeletedActiveNote()'), 'a deleted active note needs a chat-panel reset');
+  assert.ok(workbenchJs.includes('setNoteStreaming(false)'), 'the deleted-note reset must stop the composer via setNoteStreaming');
+
+  // PT-20 (S1/S4/S6/S7): every mutation/turn path refreshes and broadcasts.
+  assert.ok(workbenchJs.includes("notifyGraphChanged('graph-tab-mutate')"), 'graph-tab mutations must broadcast');
+  assert.ok(workbenchJs.includes("notifyGraphChanged('turn-end')"), 'turn end must broadcast the graph change');
+  assert.ok(workbenchJs.includes('function scheduleNotesGraphToolRefresh()'), 'graph_* tool calls must schedule a debounced refresh');
+  assert.ok(workbenchJs.includes('graphToolName('), 'graph tool detection is required');
+  assert.match(workbenchJs, /kinds\.library\)\s*\{\s*refreshNotesGraph\(\)/, 'flushExternalRefresh must refresh the graph (focus/visibility)');
+
+  // PT-20 (S2): the console notifies the page after a remote-sync refresh without
+  // rebroadcasting (no A→B→A echo loop).
+  assert.ok(graphConsoleJs.includes("notifyChanged('remote-sync'"), 'graph-console.js must notify after a remote refresh');
+  assert.ok(graphConsoleJs.includes('broadcast: false'), 'the remote-sync notification must suppress the re-broadcast');
+  assert.ok(graphConsoleJs.includes('detail.remote'), 'the remote flag must be exposed to listeners');
+  assert.ok(/pending\.catch\(function \(error\) \{ toast\(describeError\(error\)/.test(graphConsoleJs),
+    'the onRunPrompt rejection must not be swallowed');
+
+  // PT-20 (A/D): every compare-menu action is guarded and reports failures; no
+  // action may fire a bare `void createNoteRoot(seed)` with no feedback.
+  assert.ok(workbenchJs.includes('function runMenuAction(label, action)'), 'a single guarded menu-action wrapper is required');
+  const menuStart = workbenchJs.indexOf('function showCompareMenu(');
+  const menuEnd = workbenchJs.indexOf('function onCompareSelection(');
+  assert.ok(menuStart > 0 && menuEnd > menuStart, 'showCompareMenu must stay a distinct function');
+  const menuSource = workbenchJs.slice(menuStart, menuEnd);
+  for (const label of ['notesMenuWrite', 'notesMenuQuickMark', 'notesMenuAsk', 'notesMenuAddToCurrent', 'notesMenuStartWithSelection']) {
+    assert.ok(menuSource.includes(`t('${label}')`), `the compare menu must keep the ${label} action`);
+  }
+  assert.ok((menuSource.match(/run: async function \(\) \{/g) || []).length >= 5,
+    'all five compare-menu actions must be async');
+  assert.ok(menuSource.includes('void runMenuAction(action.label, action.run);'),
+    'all five compare-menu actions must run through runMenuAction');
+  assert.ok(!/void createNoteRoot\(seed\)/.test(menuSource), 'no compare-menu action may create a note without feedback');
+  assert.ok(menuSource.includes("requireSelection()"), 'actions that need a selection must fail visibly');
+  assert.ok(menuSource.includes("requireOpenNote("), 'actions must verify the created note is actually open in the conversation panel');
+  assert.ok(workbenchJs.includes('notesMenuOpenFailed'), 'a created-but-not-opened note must be reported');
+  assert.ok(workbenchJs.includes('function focusNotesComposer()'), 'menu actions must focus the conversation composer');
+  assert.ok(workbenchJs.includes('notesNarrowWindowHint'), 'narrow windows must explain the hidden sidebar');
 
   // §4.6 attachments / preview / references
   for (const marker of [
@@ -330,12 +416,9 @@ const compareJs = await read('assets/compare.js');
 }
 
 {
-  // Layout CSS: split, resizer, drawer fallback, preview modal and chips.
+  // Layout CSS: chat column, preview modal and chips (the graph panel is gone).
   for (const marker of [
-    '.notes-graph-panel',
-    '.notes-graph-resizer',
-    '[data-narrow="true"]',
-    'data-collapsed',
+    '.notes-chat',
     '.note-preview',
     '.wb-capture-banner',
     '.notes-selection .sel-close',

@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>论文工作台</title>
-  <link rel="stylesheet" href="./workbench.css?v=20261129-pt19">
-  <link rel="stylesheet" href="./workbench-notes.css?v=20261129-pt19">
-  <link rel="stylesheet" href="./compare.css?v=20261129-pt19">
-  <link rel="stylesheet" href="./skill-picker.css?v=20261129-pt19">
-  <link rel="stylesheet" href="./graph-view.css?v=20261129-pt19">
-  <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css?v=20261129-pt19">
-  <link rel="stylesheet" href="./doc-reader.css?v=20261129-pt19">
+  <link rel="stylesheet" href="./workbench.css?v=20261130-pt20">
+  <link rel="stylesheet" href="./workbench-notes.css?v=20261130-pt20">
+  <link rel="stylesheet" href="./compare.css?v=20261130-pt20">
+  <link rel="stylesheet" href="./skill-picker.css?v=20261130-pt20">
+  <link rel="stylesheet" href="./graph-view.css?v=20261130-pt20">
+  <link rel="stylesheet" href="/paper-translator/assets/katex/katex.min.css?v=20261130-pt20">
+  <link rel="stylesheet" href="./doc-reader.css?v=20261130-pt20">
 </head>
 <body>
   <div id="app">
@@ -98,14 +98,12 @@
           <div class="notes-toolbar">
             <button id="wb-notes-new" type="button" class="pane-btn">新建随笔</button>
             <button id="wb-notes-refresh" type="button" class="pane-btn" title="刷新随笔树">⟳</button>
-            <button id="wb-notes-graph-toggle" type="button" class="pane-btn" aria-pressed="true" aria-controls="wb-notes-graph-pane" title="展开/收起图谱面板">图谱</button>
             <span id="wb-notes-status" class="notes-status"></span>
           </div>
-          <!-- PT-15 §4.4: chat and graph are side by side. The graph panel is
-               draggable (320-520px, persisted as pt.notesGraphWidth), collapsible
-               and degrades to an overlay drawer when the pane is narrow. The
-               compact graph itself is window.PTGraphConsole (graph-ops); the
-               historical PTGraphView compact mode is the degraded fallback. -->
+          <!-- The notes pane hosts the conversation only. The graph has a single
+               home: the independent "图" tab (#wb-graph-panel) plus the popped-out
+               graph window. The side-by-side graph panel was removed because it
+               could not stay in sync with the full graph. -->
           <div id="wb-notes-split" class="notes-split">
             <div class="notes-chat">
               <div id="wb-notes-node-title" class="notes-node-title">选择一个随笔节点</div>
@@ -171,26 +169,15 @@
                 <div id="wb-notes-attach-status" class="notes-attach-status" role="status" aria-live="polite"></div>
               </div>
             </div>
-            <div id="wb-notes-graph-resizer" class="notes-graph-resizer" role="separator" aria-orientation="vertical" aria-label="调整图谱面板宽度" tabindex="0" title="拖动调整图谱宽度（双击恢复默认）"></div>
-            <div id="wb-notes-graph-pane" class="notes-graph-panel" data-collapsed="false">
-              <div class="notes-graph-bar">
-                <span class="notes-graph-label">图谱</span>
-                <span id="wb-notes-graph-status" class="notes-status"></span>
-                <button id="wb-notes-graph-new" type="button" class="pane-btn" title="新建图谱节点（可设定提示词/原文框选）">新建节点</button>
-                <button id="wb-notes-graph-edge" type="button" class="pane-btn" title="连接两个节点">连接节点</button>
-                <button id="wb-notes-graph-refresh" type="button" class="pane-btn" title="刷新图谱">⟳</button>
-                <button id="wb-notes-graph-expand" type="button" class="pane-btn" title="展开到图 tab">展开</button>
-                <button id="wb-notes-graph-popout" type="button" class="pane-btn" title="在新窗口打开图谱">拉出</button>
-                <button id="wb-notes-graph-collapse" type="button" class="pane-btn" title="收起图谱面板">⟩</button>
-              </div>
-              <div id="wb-notes-graph" class="notes-graph-host" aria-label="随笔图谱"></div>
-            </div>
           </div>
         </div>
         <div id="wb-graph-panel" class="pane-panel" hidden>
           <div class="notes-toolbar">
             <button id="wb-graph-refresh" type="button" class="pane-btn">刷新图</button>
             <button id="wb-graph-export" type="button" class="pane-btn">导出</button>
+            <!-- The pop-out entry moved here when the side-by-side notes graph
+                 panel was removed: the graph tab is the single graph home now. -->
+            <button id="wb-graph-popout" type="button" class="pane-btn" title="在新窗口打开图谱">拉出</button>
             <span id="wb-graph-summary" class="notes-status"></span>
           </div>
           <!-- PT-08 §C1/§C3 issue 1: window.PTGraphView mounts here (single full graph). -->
@@ -289,19 +276,21 @@
     <span id="wb-capture-text" class="wb-capture-text"></span>
     <button id="wb-capture-cancel" type="button" class="pane-btn">取消</button>
   </div>
-  <script src="/paper-translator/assets/katex/katex.min.js?v=20261129-pt19"></script>
+  <script src="/paper-translator/assets/katex/katex.min.js?v=20261130-pt20"></script>
   <!-- PT-06: shared continuous structured reader (dual independent panes). It must
        load before the PTCompare compatibility adapter in compare.js. -->
-  <script src="./doc-reader.js?v=20261129-pt19"></script>
-  <script src="./compare.js?v=20261129-pt19"></script>
+  <script src="./doc-reader.js?v=20261130-pt20"></script>
+  <script src="./compare.js?v=20261130-pt20"></script>
   <!-- PT-15 §4.6: pure reference/file helpers (window.PTNotesRefs). -->
-  <script src="./notes-refs.js?v=20261129-pt19"></script>
+  <script src="./notes-refs.js?v=20261130-pt20"></script>
   <!-- PT-08 modules: self-contained UMD-ish globals used by workbench.js. -->
-  <script src="./skill-picker.js?v=20261129-pt19"></script>
-  <script src="./graph-view.js?v=20261129-pt19"></script>
-  <!-- PT-15 §4.4: graph console module (graph-ops). Absence is degraded by
-       workbench.js: the compact PTGraphView stays as the fallback surface. -->
-  <script src="./graph-console.js?v=20261129-pt19"></script>
-  <script src="./workbench.js?v=20261129-pt19"></script>
+  <script src="./skill-picker.js?v=20261130-pt20"></script>
+  <script src="./graph-view.js?v=20261130-pt20"></script>
+  <!-- PT-15 §4.4: graph console module (graph-ops). The workbench no longer mounts
+       it (the side-by-side graph panel was removed); it stays loaded so the
+       popped-out graph-window contract and the historical static checks keep
+       working, and the full "图" tab uses PTGraphView. -->
+  <script src="./graph-console.js?v=20261130-pt20"></script>
+  <script src="./workbench.js?v=20261130-pt20"></script>
 </body>
 </html>
