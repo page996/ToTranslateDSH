@@ -104,6 +104,22 @@ import {
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROUTE_PREFIX = '/paper-translator/';
 const TOKEN_HEADER = 'x-paper-translator-token';
+// Standalone (system-browser) workbench session cookie, minted only when a
+// one-time launch nonce is redeemed; suffixed with the listener port because
+// cookies ignore ports. Its value is a server-side session id, never a token.
+const AUTH_COOKIE_PREFIX = 'pt_wb_';
+const WORKBENCH_LAUNCH_PATH = '/paper-translator/api/workbench/launch';
+const WORKBENCH_HTML_PATH = '/paper-translator/assets/workbench.html';
+const LAUNCH_NONCE_TTL_MS = 60 * 1000;
+const LAUNCH_NONCE_LIMIT = 16;
+const WORKBENCH_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const WORKBENCH_SESSION_LIMIT = 32;
+// `?token=` is accepted only on file-stream links that cannot carry a header
+// (iframe/src/download URLs); every other API route needs a header or Peer.
+const QUERY_TOKEN_PATHS = [
+  /^\/paper-translator\/api\/file$/,
+  /^\/paper-translator\/api\/library\/documents\/[^/]+\/file$/,
+];
 const HISTORY_LIMIT = 40;
 // PT-13 §3 (G4): the explicit creation-time selection/seed block injected into
 // a note's prompt is capped at 4000 UTF-8 bytes in total — header, separators
@@ -533,8 +549,20 @@ export function apply(ctx, rawConfig = {}) {
   const jobsRoot = path.join(stateRoot, 'jobs');
   const uploadsRoot = path.join(stateRoot, 'uploads');
   const batchesRoot = path.join(stateRoot, 'batches');
+  // Per plugin instance, never persisted: rotated by every apply (plugin
+  // reload, HMR, DSH restart). Harness pages authenticate through the carrier
+  // Peer and do not depend on it; it remains for header-capable callers on old
+  // carriers and for file-stream links.
   const token = crypto.randomBytes(24).toString('base64url');
-  const pluginVersion = '1.14.2';
+  // Separate per-instance secret for file-stream links (`?token=` on the two
+  // file routes only). A leaked iframe/download URL therefore cannot be
+  // replayed as the API header credential or used to mint a workbench launch.
+  const fileToken = crypto.randomBytes(24).toString('base64url');
+  // Standalone workbench credentials (memory only, die with this instance):
+  // one-time launch nonces and the server-side sessions they are redeemed for.
+  const launchNonces = new Map();
+  const workbenchSessions = new Map();
+  const pluginVersion = '1.14.3';
   const jobs = new Map();
   const batches = new Map();
   const queue = [];
@@ -2371,21 +2399,171 @@ export function apply(ctx, rawConfig = {}) {
 
   /* ------------------------------------------------------------------- HTTP */
 
-  function checkToken(req) {
-    const header = req.headers[TOKEN_HEADER];
-    if (typeof header === 'string' && header === token) return true;
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    return url.searchParams.get('token') === token;
+  // Header-bag lookup for auth (Node headers or Fetch `Headers`); distinct from
+  // the request-level `headerValue(req, name)` used by the file gateway.
+  function authHeader(headers, name) {
+    if (!headers) return '';
+    if (typeof headers.get === 'function') return String(headers.get(name) ?? '');
+    const value = headers[name];
+    if (Array.isArray(value)) return String(value[0] ?? '');
+    return typeof value === 'string' ? value : '';
+  }
+
+  function secretEquals(candidate, secret) {
+    if (typeof candidate !== 'string' || !candidate || typeof secret !== 'string' || candidate.length !== secret.length) return false;
+    try {
+      return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(secret));
+    } catch {
+      return false;
+    }
+  }
+
+  function tokenMatches(candidate) {
+    return secretEquals(candidate, token);
+  }
+
+  function authCookieName(headers) {
+    const port = (authHeader(headers, 'host').match(/:(\d+)$/) || [])[1] || 'default';
+    return `${AUTH_COOKIE_PREFIX}${port}`;
+  }
+
+  function cookieValue(headers) {
+    const name = authCookieName(headers);
+    for (const part of authHeader(headers, 'cookie').split(';')) {
+      const index = part.indexOf('=');
+      if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+    }
+    return '';
+  }
+
+  function pruneExpired(table, now) {
+    for (const [key, entry] of table) {
+      if (entry.expiresAt <= now) table.delete(key);
+    }
+  }
+
+  // Bounded table: drop the oldest entries (Map keeps insertion order).
+  function enforceLimit(table, limit) {
+    while (table.size > limit) table.delete(table.keys().next().value);
+  }
+
+  /** One-time, 60 s launch nonce for a user-triggered workbench window. */
+  function issueLaunchNonce() {
+    const now = Date.now();
+    pruneExpired(launchNonces, now);
+    const nonce = crypto.randomBytes(24).toString('base64url');
+    launchNonces.set(nonce, { expiresAt: now + LAUNCH_NONCE_TTL_MS });
+    enforceLimit(launchNonces, LAUNCH_NONCE_LIMIT);
+    return nonce;
   }
 
   /**
-   * Authenticate a request that reached this plugin. The DSH carrier admits an
-   * `auth: 'required'` route before invoking the handler and passes the admitted
-   * Peer; an owner Peer is sufficient. Older carriers and direct test
-   * invocations fall back to `ctx.connection.admit(req)`, then the per-process
-   * token, then a browser-labeled same-origin loopback request.
+   * Redeem a launch nonce exactly once: it is deleted on the first attempt
+   * whether or not it is still valid. Returns a new workbench session id, or ''.
    */
-  function isAuthenticated(req) {
+  function redeemLaunchNonce(nonce) {
+    if (typeof nonce !== 'string' || nonce.length !== 32) return '';
+    const entry = launchNonces.get(nonce);
+    if (!entry) return '';
+    launchNonces.delete(nonce);
+    const now = Date.now();
+    if (entry.expiresAt <= now) return '';
+    pruneExpired(workbenchSessions, now);
+    const sessionId = crypto.randomBytes(24).toString('base64url');
+    workbenchSessions.set(sessionId, { expiresAt: now + WORKBENCH_SESSION_TTL_MS });
+    enforceLimit(workbenchSessions, WORKBENCH_SESSION_LIMIT);
+    return sessionId;
+  }
+
+  function workbenchSessionValid(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId.length !== 32) return false;
+    const entry = workbenchSessions.get(sessionId);
+    if (!entry) return false;
+    if (entry.expiresAt <= Date.now()) {
+      workbenchSessions.delete(sessionId);
+      return false;
+    }
+    return true;
+  }
+
+  function queryTokenAllowed(pathname) {
+    return QUERY_TOKEN_PATHS.some((pattern) => pattern.test(pathname));
+  }
+
+  /**
+   * API token header, or the read-only file-link token as `?token=` on a
+   * file-stream route for GET/HEAD only.
+   */
+  function hasTokenCredential(headers, url, method) {
+    if (tokenMatches(authHeader(headers, TOKEN_HEADER))) return true;
+    const verb = String(method ?? 'GET').toUpperCase();
+    if (verb !== 'GET' && verb !== 'HEAD') return false;
+    return queryTokenAllowed(url.pathname) && secretEquals(url.searchParams.get('token') ?? '', fileToken);
+  }
+
+  /**
+   * Plugin credential: a token credential or a live workbench session cookie.
+   * Browsers send cookies to every port of 127.0.0.1 and label other local
+   * ports `same-site`, so the cookie only counts for same-origin (or
+   * unlabeled / user-initiated) requests.
+   */
+  function hasPluginCredential(headers, url, method) {
+    if (hasTokenCredential(headers, url, method)) return true;
+    const site = authHeader(headers, 'sec-fetch-site').toLowerCase();
+    return (!site || site === 'same-origin' || site === 'none') && workbenchSessionValid(cookieValue(headers));
+  }
+
+  function checkToken(req) {
+    return hasPluginCredential(req.headers, new URL(req.url ?? '/', 'http://localhost'), req.method);
+  }
+
+  /**
+   * DSH carrier admission policy (`WebRoute.auth`, DSH >= 0.4). Static assets
+   * are public; a request carrying a plugin credential is admitted without a
+   * Harness Peer so the standalone system-browser workbench (which has no
+   * Harness cookie) can reach the API. The launch endpoint always requires a
+   * Peer or the token header, never the workbench cookie, so a workbench
+   * session cannot mint further sessions. Everything else requires a Peer.
+   * The carrier still applies its Host/Origin source checks to anonymous
+   * routes, and older carriers ignore this field.
+   */
+  function routeAuth(request) {
+    try {
+      const url = request.url instanceof URL ? request.url : new URL(String(request.url ?? '/'), 'http://localhost');
+      if (url.pathname.startsWith('/paper-translator/assets/')) return 'anonymous';
+      if (url.pathname === WORKBENCH_LAUNCH_PATH) {
+        return tokenMatches(authHeader(request.headers, TOKEN_HEADER)) ? 'anonymous' : 'required';
+      }
+      if (hasPluginCredential(request.headers, url, request.method)) return 'anonymous';
+    } catch {
+      /* fall through */
+    }
+    return 'required';
+  }
+
+  /** Launch minting: Peer, token header, or an old carrier's admission only. */
+  function canMintWorkbenchLaunch(req, peer) {
+    if (peer && typeof peer === 'object') return true;
+    if (tokenMatches(authHeader(req.headers, TOKEN_HEADER))) return true;
+    try {
+      const admission = ctx.get('connection')?.admit?.(req);
+      return Boolean(admission && typeof admission === 'object' && 'peer' in admission);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Authenticate a request that reached this plugin. The Peer the DSH carrier
+   * admitted is authoritative: it does not depend on how a shell forwards the
+   * request (Desktop strips Sec-Fetch-Site and never runs tapIndex, so neither
+   * the page token nor the loopback heuristic is available there). Then the
+   * plugin credential, then older carriers' `connection.admit`, then a
+   * browser-labeled same-origin loopback request.
+   */
+  function isAuthenticated(req, peer) {
+    if (peer && typeof peer === 'object') return true;
+    if (checkToken(req)) return true;
     try {
       const connection = ctx.get('connection');
       const admission = connection?.admit?.(req);
@@ -2393,7 +2571,6 @@ export function apply(ctx, rawConfig = {}) {
     } catch {
       /* fall through */
     }
-    if (checkToken(req)) return true;
     const fetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
     if (!['same-origin', 'same-site', 'none'].includes(fetchSite)) return false;
     const host = String(req.headers.host ?? '').toLowerCase();
@@ -2666,7 +2843,7 @@ export function apply(ctx, rawConfig = {}) {
     if (ext === '.html' && url.searchParams.get('download') !== '1') {
       let page = await fsp.readFile(target, 'utf8');
       const makeFileUrl = (relative) => {
-        const query = new URLSearchParams({ job: jobId, name: relative, token });
+        const query = new URLSearchParams({ job: jobId, name: relative, token: fileToken });
         return `${ROUTE_PREFIX}api/file?${query.toString()}`;
       };
       page = page.replace(/\b(src|href|poster)=("|')(?!https?:|data:|blob:|mailto:|#|\/)([^"']+)\2/gi, (_match, attribute, quote, relative) => {
@@ -2909,6 +3086,8 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   async function serveAsset(req, res, urlPath) {
+    // Static assets are public by design (routeAuth admits them anonymously);
+    // this branch only serves files under PLUGIN_DIR, never API data.
     const relative = urlPath.slice('/paper-translator/assets/'.length);
     if (!relative || relative.includes('..') || relative.includes('\\')) return sendError(res, 404, 'not found');
     const base = ensureInside(PLUGIN_DIR, path.join(PLUGIN_DIR, 'assets'));
@@ -2938,11 +3117,31 @@ export function apply(ctx, rawConfig = {}) {
     // old page after a Host reload. Mark HTML no-store; hashed/static KaTeX
     // assets keep their long cache.
     const cacheControl = ext === '.html' ? 'no-store' : 'public, max-age=86400';
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': mime,
       'Content-Length': stat.size,
       'Cache-Control': cacheControl,
-    });
+    };
+    // Standalone workbench launch (`workbench.html?launch=<nonce>`): the system
+    // browser has no Harness cookie, so the one-time nonce is redeemed here for
+    // a server-side session id in an HttpOnly, SameSite=Strict cookie scoped to
+    // this plugin. Iframes, graph windows, file previews and reloads then
+    // authenticate with that cookie; the nonce is dead after this request.
+    if (urlPath === WORKBENCH_HTML_PATH && String(req.method ?? 'GET').toUpperCase() === 'GET') {
+      const nonce = new URL(req.url ?? '/', 'http://localhost').searchParams.get('launch') ?? '';
+      const sessionId = nonce ? redeemLaunchNonce(nonce) : '';
+      if (sessionId) {
+        let secure = '';
+        try {
+          secure = ctx.get('webServer')?.protocol === 'https:' ? '; Secure' : '';
+        } catch {
+          secure = '';
+        }
+        const maxAge = Math.floor(WORKBENCH_SESSION_TTL_MS / 1000);
+        headers['Set-Cookie'] = `${authCookieName(req.headers)}=${sessionId}; Path=/paper-translator; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure}`;
+      }
+    }
+    res.writeHead(200, headers);
     if (req.method === 'HEAD') {
       res.end();
       return;
@@ -3866,6 +4065,10 @@ export function apply(ctx, rawConfig = {}) {
             return null;
           }
         })(),
+        // The standalone system-browser window has no Harness cookie. The
+        // client mints a one-time launch URL per click through
+        // `POST /api/workbench/launch`; health itself never carries a token.
+        workbenchLaunch: { apiVersion: 1, nonceTtlMs: LAUNCH_NONCE_TTL_MS, sessionTtlMs: WORKBENCH_SESSION_TTL_MS },
         viewerState: true,
         // PT-07 §C1: process-local active view API (which paper is open in the
         // viewer). Memory only, reset by a plugin reload/process exit.
@@ -6436,19 +6639,42 @@ export function apply(ctx, rawConfig = {}) {
     return sendError(res, 404, 'unknown paper-translator API route');
   }
 
-  async function handleRequest(req, res) {
+  async function handleRequest(req, res, peer) {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
     try {
       if (!url.pathname.startsWith(ROUTE_PREFIX)) return sendError(res, 404, 'not found');
       if (url.pathname.startsWith('/paper-translator/assets/')) return await serveAsset(req, res, url.pathname);
       if (url.pathname === '/paper-translator/api/file') {
         if (!checkOrigin(req)) return sendError(res, 403, 'cross-site request refused');
-        if (!isAuthenticated(req)) return sendError(res, 401, 'missing or invalid paper-translator authentication');
+        if (!isAuthenticated(req, peer)) return sendError(res, 401, 'missing or invalid paper-translator authentication');
         return await serveFile(req, res, url);
+      }
+      if (url.pathname === WORKBENCH_LAUNCH_PATH) {
+        if (!checkOrigin(req)) return sendError(res, 403, 'cross-site request refused');
+        if (String(req.method ?? 'GET').toUpperCase() !== 'POST') return sendError(res, 405, 'method not allowed');
+        // A workbench session cookie or a file-link query token must never
+        // mint another launch: only the Harness page (Peer) or a token header.
+        if (!canMintWorkbenchLaunch(req, peer)) return sendError(res, 401, 'missing or invalid paper-translator authentication');
+        let origin = '';
+        try {
+          origin = ctx.get('webServer')?.getOrigin?.() ?? '';
+        } catch (error) {
+          log(`workbench launch: web server origin unavailable: ${error?.message ?? error}`);
+          origin = '';
+        }
+        if (typeof origin !== 'string' || !/^https?:\/\/[^/]+$/i.test(origin)) {
+          if (origin) log(`workbench launch: unexpected web server origin shape: ${typeof origin}`);
+          return sendError(res, 503, 'web server origin unavailable');
+        }
+        const target = new URL(`${origin}${WORKBENCH_HTML_PATH}`);
+        target.searchParams.set('launch', issueLaunchNonce());
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, url: target.toString(), expiresInMs: LAUNCH_NONCE_TTL_MS }));
+        return;
       }
       if (url.pathname.startsWith('/paper-translator/api/')) {
         if (!checkOrigin(req)) return sendError(res, 403, 'cross-site request refused');
-        if (!isAuthenticated(req)) return sendError(res, 401, 'missing or invalid paper-translator authentication');
+        if (!isAuthenticated(req, peer)) return sendError(res, 401, 'missing or invalid paper-translator authentication');
         return await handleApi(req, res, url);
       }
       return sendError(res, 404, 'not found');
@@ -6462,14 +6688,33 @@ export function apply(ctx, rawConfig = {}) {
   // The carrier matches a prefix literally (`pathname === prefix ||
   // pathname.startsWith(`${prefix}/`)`), so registering the trailing-slash form
   // would create a double-slash test and never match requests.
-  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/paper-translator', handler: handleRequest }), 'paper-translator routes');
+  // `auth: routeAuth` keeps Harness-page requests on the carrier's Peer
+  // admission and lets assets and plugin-credentialed requests in anonymously.
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/paper-translator', handler: handleRequest, auth: routeAuth }), 'paper-translator routes');
 
-  // Per-process request token: the UI sends it in a header, so a random website
-  // cannot drive jobs through loopback CSRF. Static KaTeX assets stay public.
+  // Workbench launch nonces and sessions die with this plugin instance: a
+  // reload revokes every open standalone workbench (it shows "reopen from the
+  // Harness plugin").
+  ctx.effect(() => () => {
+    launchNonces.clear();
+    workbenchSessions.clear();
+  }, 'paper-translator workbench sessions');
+
+  // Per-instance request token for pages where the shell runs tapIndex (Web
+  // GUI): the UI sends it in a header, so a random website cannot drive jobs
+  // through loopback CSRF. Desktop never runs tapIndex; there the carrier Peer
+  // authenticates. The separate file-link token only authenticates `?token=`
+  // on the two file-stream routes. Static KaTeX assets stay public.
   ctx.effect(() => ctx.webServer.tapIndex((html) => {
     const marker = 'window.__DSH_PAPER_TRANSLATOR_TOKEN__';
-    if (html.includes(marker)) return html;
-    const script = `<script>${marker}=${JSON.stringify(token)};window.__DSH_PAPER_TRANSLATOR_BASE__="/paper-translator/";</script>`;
+    const script = `<script>${marker}=${JSON.stringify(token)};window.__DSH_PAPER_TRANSLATOR_FILE_TOKEN__=${JSON.stringify(fileToken)};window.__DSH_PAPER_TRANSLATOR_BASE__="/paper-translator/";</script>`;
+    // The token rotates on every apply (plugin reload). The index HTML handed
+    // to this transform can already carry an older assignment, so replace only
+    // our own bootstrap instead of leaving a stale token in front; preserve
+    // unrelated page markup and keep the token out of the URL.
+    const escapedMarker = marker.replace(/[.*+?^${}()|[\[\]\\]/g, '\\$&');
+    const existing = new RegExp(`<script>\\s*${escapedMarker}=[\\s\\S]*?;window\\.__DSH_PAPER_TRANSLATOR_BASE__=[\\"']/paper-translator/[\\"'];?\\s*</script>`);
+    if (existing.test(html)) return html.replace(existing, script);
     return html.includes('</head>') ? html.replace('</head>', `${script}</head>`) : `${script}${html}`;
   }), 'paper-translator page token');
 

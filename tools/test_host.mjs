@@ -106,6 +106,10 @@ const workspaceRegistryService = {
   },
 };
 let workspaceRegistryHost = workspaceRegistryService;
+// Workbench launch contract: `ctx.get('webServer')` exposes the documented
+// `getOrigin()`/`protocol` only while the launch section runs, so the rest of
+// the smoke test keeps its historical "no origin" health shape.
+const webServerFacts = { origin: '', protocol: 'http:' };
 const ctx = {
   effect(callback) {
     const disposer = callback();
@@ -119,6 +123,10 @@ const ctx = {
     // PT-11: fake Host services the plugin reaches lazily through ctx.get().
     if (name === 'workspaceController') return workspaceControllerHost ?? undefined;
     if (name === 'workspaceRegistry') return workspaceRegistryHost ?? undefined;
+    if (name === 'webServer') {
+      if (!webServerFacts.origin) return undefined;
+      return { getOrigin: () => webServerFacts.origin, protocol: webServerFacts.protocol };
+    }
     if (name === 'connection') {
       return {
         admit(request) {
@@ -254,6 +262,21 @@ const tokenMatch = html.match(/__DSH_PAPER_TRANSLATOR_TOKEN__=([^;]+);/);
 if (!tokenMatch) throw new Error('token was not injected into index html');
 const token = JSON.parse(tokenMatch[1]);
 console.log('token injected, length', token.length);
+const refreshedHtml = tap(html);
+const refreshedMatch = refreshedHtml.match(/__DSH_PAPER_TRANSLATOR_TOKEN__=([^;]+);/);
+if (!refreshedMatch) throw new Error(`re-tapped index lost the token bootstrap: ${refreshedHtml.slice(0, 300)}`);
+const refreshedToken = JSON.parse(refreshedMatch[1]);
+if (refreshedHtml.match(/__DSH_PAPER_TRANSLATOR_TOKEN__/g)?.length !== 1) throw new Error('token bootstrap was duplicated');
+if (refreshedToken !== token) throw new Error('token bootstrap replacement changed the active token');
+// A stale bootstrap from a previous plugin instance is replaced, not kept.
+const staleBootstrap = '<html><head><script>window.__DSH_PAPER_TRANSLATOR_TOKEN__="stale.token.old.instance";window.__DSH_PAPER_TRANSLATOR_FILE_TOKEN__="stale-file";window.__DSH_PAPER_TRANSLATOR_BASE__="/paper-translator/";</script></head><body></body></html>';
+const replacedHtml = tap(staleBootstrap);
+if (replacedHtml.includes('stale.token.old.instance') || replacedHtml.includes('stale-file')) throw new Error('tapIndex kept a stale bootstrap from a previous instance');
+if (!replacedHtml.includes(JSON.stringify(token)) || replacedHtml.match(/__DSH_PAPER_TRANSLATOR_TOKEN__/g)?.length !== 1) throw new Error('tapIndex did not replace the stale bootstrap with the current token');
+const fileTokenMatch = html.match(/__DSH_PAPER_TRANSLATOR_FILE_TOKEN__=("[^"]+")/);
+if (!fileTokenMatch) throw new Error('the file-link token was not injected into index html');
+const fileToken = JSON.parse(fileTokenMatch[1]);
+if (fileToken === token || fileToken.length !== 32) throw new Error('the file-link token must be a separate 32-char secret');
 
 function makeRequest(method, url, body = null, headers = {}) {
   const request = Readable.from(body ? [Buffer.from(body)] : []);
@@ -291,10 +314,10 @@ function makeResponse() {
   return response;
 }
 
-async function call(method, url, body, headers) {
+async function call(method, url, body, headers, peer) {
   const req = makeRequest(method, url, body, headers);
   const res = makeResponse();
-  await route.handler(req, res);
+  await route.handler(req, res, peer);
   while (!res.finished) await new Promise((resolve) => setTimeout(resolve, 5));
   return res;
 }
@@ -302,6 +325,192 @@ async function call(method, url, body, headers) {
 const unauthorized = await call('GET', '/paper-translator/api/health');
 console.log('unauthorized status', unauthorized.statusCode);
 if (unauthorized.statusCode !== 401) throw new Error('expected 401 without token or cookie');
+
+// DSH 0.4 carrier contract (regression for the Desktop 401 / workbench window
+// failures that recurred on every DSH upgrade):
+//  - the route declares an `auth` policy: assets and plugin-credentialed
+//    requests are anonymous, everything else needs a Harness Peer;
+//  - a carrier-admitted Peer is sufficient even when the shell strips
+//    Sec-Fetch-Site and never ran tapIndex (Desktop's dsh-app:// forwarder);
+//  - the standalone workbench is launched with a one-time, 60 s nonce that is
+//    redeemed for a server-side HttpOnly session cookie; health carries no
+//    token; `?token=` only authenticates file-stream links.
+if (typeof route.auth !== 'function') throw new Error('the paper-translator route must declare a carrier auth policy');
+const authFor = (pathAndQuery, headers = {}, method = 'GET') => route.auth({
+  headers: { host: '127.0.0.1:54127', ...headers },
+  method,
+  url: new URL(pathAndQuery, 'http://x'),
+  transport: 'http',
+});
+const peer = { id: 'carrier-peer' };
+if (authFor('/paper-translator/assets/workbench.html') !== 'anonymous') throw new Error('assets must be anonymous at the carrier');
+if (authFor('/paper-translator/api/health') !== 'required') throw new Error('credential-less API requests must require a Harness Peer');
+if (authFor('/paper-translator/api/health', { 'x-paper-translator-token': token }) !== 'anonymous') throw new Error('token-header API requests must pass the carrier');
+if (authFor('/paper-translator/api/health', { 'x-paper-translator-token': 'wrong' }) !== 'required') throw new Error('a wrong token must not pass the carrier anonymously');
+
+// `?token=` is a file-stream credential only (iframe/src/download links), and
+// it is a separate secret: neither token works in the other's place.
+const queryToken = `token=${encodeURIComponent(fileToken)}`;
+if (authFor(`/paper-translator/api/file?job=paper-x&name=a.html&${queryToken}`) !== 'anonymous') throw new Error('file-token job file links must pass the carrier');
+if (authFor(`/paper-translator/api/library/documents/doc-1/file?${queryToken}`) !== 'anonymous') throw new Error('file-token library file links must pass the carrier');
+for (const method of ['POST', 'PUT', 'DELETE']) {
+  if (authFor(`/paper-translator/api/library/documents/doc-1/file?${queryToken}`, {}, method) !== 'required') throw new Error(`the read-only file token must not admit ${method}`);
+}
+const queryFile = await call('GET', `/paper-translator/api/file?job=paper-missing&name=translated.html&${queryToken}`);
+if (queryFile.statusCode === 401 || queryFile.statusCode === 403) throw new Error(`the file token must authenticate file links at the handler, got ${queryFile.statusCode}`);
+if (authFor(`/paper-translator/api/file?job=paper-x&name=a.html&token=${encodeURIComponent(token)}`) !== 'required') throw new Error('the API token must not work as a file-link query token');
+if (authFor('/paper-translator/api/health', { 'x-paper-translator-token': fileToken }) !== 'required') throw new Error('the file-link token must not work as the API header credential');
+const fileTokenAsHeader = await call('GET', '/paper-translator/api/library', null, { 'x-paper-translator-token': fileToken });
+if (fileTokenAsHeader.statusCode !== 401) throw new Error(`the file-link token must not authenticate API routes as a header, got ${fileTokenAsHeader.statusCode}`);
+for (const method of ['GET', 'POST']) {
+  for (const apiPath of ['/paper-translator/api/health', '/paper-translator/api/library', '/paper-translator/api/library/documents/doc-1', '/paper-translator/api/library/documents/doc-1/preview', '/paper-translator/api/file/extra', '/paper-translator/api/workbench/launch']) {
+    for (const candidate of [fileToken, token]) {
+      if (authFor(`${apiPath}?token=${encodeURIComponent(candidate)}`, {}, method) !== 'required') throw new Error(`a query token must not admit ${method} ${apiPath}`);
+    }
+  }
+}
+const queryHealth = await call('GET', `/paper-translator/api/health?${queryToken}`);
+if (queryHealth.statusCode !== 401) throw new Error(`a query token must not authenticate non-file API routes, got ${queryHealth.statusCode}`);
+const queryLaunch = await call('POST', `/paper-translator/api/workbench/launch?${queryToken}`, '{}');
+if (queryLaunch.statusCode !== 401) throw new Error(`a query token must not mint a launch, got ${queryLaunch.statusCode}`);
+
+// Harness page path: a carrier-admitted Peer is enough, and health carries no
+// token, nonce or authenticated URL.
+const desktopForwarded = await call('GET', '/paper-translator/api/health', null, {}, peer);
+if (desktopForwarded.statusCode !== 200) throw new Error(`a carrier-admitted Peer without Sec-Fetch-Site/token must pass, got ${desktopForwarded.statusCode}`);
+const desktopHealthText = desktopForwarded.body();
+const desktopHealth = JSON.parse(desktopHealthText);
+if (Object.hasOwn(desktopHealth, 'authToken') || Object.hasOwn(desktopHealth, 'workbenchUrl')) throw new Error('health must not expose a token or an authenticated workbench URL');
+if (desktopHealthText.includes(token)) throw new Error('health leaks the plugin token');
+if (desktopHealthText.includes(fileToken)) throw new Error('health leaks the file-link token');
+if (desktopHealth.workbenchLaunch?.apiVersion !== 1 || desktopHealth.workbenchLaunch?.nonceTtlMs !== 60000) throw new Error(`health must advertise the workbench launch API: ${JSON.stringify(desktopHealth.workbenchLaunch)}`);
+
+// Launch minting needs the documented origin; without it the host answers 503.
+const noOriginLaunch = await call('POST', '/paper-translator/api/workbench/launch', '{}', {}, peer);
+if (noOriginLaunch.statusCode !== 503) throw new Error(`launch without a web origin must be 503, got ${noOriginLaunch.statusCode}`);
+webServerFacts.origin = 'http://127.0.0.1:54127';
+const mintLaunch = async (headers = {}, options = {}) => {
+  const launchPeer = Object.hasOwn(options, 'peer') ? options.peer : peer;
+  const launchRoute = options.route ?? route;
+  const req = makeRequest('POST', '/paper-translator/api/workbench/launch', '{}', headers);
+  const response = makeResponse();
+  await launchRoute.handler(req, response, launchPeer);
+  while (!response.finished) await new Promise((resolve) => setTimeout(resolve, 5));
+  if (response.statusCode !== 200) throw new Error(`workbench launch failed: ${response.statusCode} ${response.body()}`);
+  if (!String(response.headers['Cache-Control'] ?? '').includes('no-store')) throw new Error('launch responses must be no-store');
+  const launchUrl = new URL(JSON.parse(response.body()).url);
+  if (launchUrl.origin !== webServerFacts.origin || launchUrl.pathname !== '/paper-translator/assets/workbench.html') throw new Error(`launch URL is wrong: ${launchUrl}`);
+  if (launchUrl.searchParams.has('token') || launchUrl.toString().includes(token) || launchUrl.toString().includes(fileToken)) throw new Error('the launch URL must not carry a plugin token');
+  const nonce = launchUrl.searchParams.get('launch') ?? '';
+  if (nonce.length !== 32) throw new Error(`launch nonce is malformed: ${nonce.length}`);
+  return nonce;
+};
+const callOn = async (targetRoute, method, url, headers = {}) => {
+  const req = makeRequest(method, url, null, headers);
+  const res = makeResponse();
+  await targetRoute.handler(req, res, undefined);
+  while (!res.finished) await new Promise((resolve) => setTimeout(resolve, 5));
+  return res;
+};
+const redeem = (nonce, method = 'GET', targetRoute = route) => callOn(targetRoute, method, `/paper-translator/assets/workbench.html?launch=${encodeURIComponent(nonce)}&lang=zh-CN`);
+const sessionOf = (response) => {
+  const cookie = String(response.headers['Set-Cookie'] ?? '');
+  const match = cookie.match(/^pt_wb_54127=([A-Za-z0-9_-]{32});/);
+  return { cookie, session: match ? match[1] : '' };
+};
+
+// Who may mint: Peer or token header; never a workbench cookie, a query token,
+// a GET, or an anonymous caller.
+if (authFor('/paper-translator/api/workbench/launch', {}, 'POST') !== 'required') throw new Error('anonymous launch must require a Peer');
+if (authFor('/paper-translator/api/workbench/launch', { 'x-paper-translator-token': token }, 'POST') !== 'anonymous') throw new Error('token-header launch must pass the carrier');
+const anonymousLaunch = await call('POST', '/paper-translator/api/workbench/launch', '{}');
+if (anonymousLaunch.statusCode !== 401) throw new Error(`anonymous launch must be 401, got ${anonymousLaunch.statusCode}`);
+const getLaunch = await call('GET', '/paper-translator/api/workbench/launch', null, {}, peer);
+if (getLaunch.statusCode !== 405) throw new Error(`GET launch must be 405, got ${getLaunch.statusCode}`);
+const crossSiteLaunch = await call('POST', '/paper-translator/api/workbench/launch', '{}', { 'sec-fetch-site': 'cross-site' }, peer);
+if (crossSiteLaunch.statusCode !== 403) throw new Error(`cross-site launch must be 403, got ${crossSiteLaunch.statusCode}`);
+// Desktop strips Sec-Fetch-Site; a foreign Origin alone must still be refused.
+const foreignOriginLaunch = await call('POST', '/paper-translator/api/workbench/launch', '{}', { origin: 'https://evil.example' }, peer);
+if (foreignOriginLaunch.statusCode !== 403) throw new Error(`foreign-Origin launch must be 403, got ${foreignOriginLaunch.statusCode}`);
+const foreignOriginApi = await call('GET', '/paper-translator/api/health', null, { origin: 'http://127.0.0.1:9999' }, peer);
+if (foreignOriginApi.statusCode !== 403) throw new Error(`foreign-Origin API requests must be 403, got ${foreignOriginApi.statusCode}`);
+const sameOriginApi = await call('GET', '/paper-translator/api/health', null, { origin: 'http://127.0.0.1:54127' }, peer);
+if (sameOriginApi.statusCode !== 200) throw new Error(`same-Origin API requests must pass, got ${sameOriginApi.statusCode}`);
+// Token header without any Peer (old carriers / header-capable callers).
+await mintLaunch({ 'x-paper-translator-token': token }, { peer: undefined });
+
+// Nonce: redeemed once into an HttpOnly session cookie, then dead.
+const nonceA = await mintLaunch();
+if (authFor(`/paper-translator/api/health?launch=${nonceA}`) !== 'required') throw new Error('a launch nonce must not be an API credential');
+const nonceApi = await call('GET', `/paper-translator/api/library?launch=${nonceA}`);
+if (nonceApi.statusCode !== 401) throw new Error(`a launch nonce must not authenticate the API, got ${nonceApi.statusCode}`);
+const headRedeem = await redeem(nonceA, 'HEAD');
+if (headRedeem.headers['Set-Cookie']) throw new Error('HEAD must not redeem a launch nonce');
+const readerWithNonce = await call('GET', `/paper-translator/assets/reader.html?launch=${nonceA}`);
+if (readerWithNonce.headers['Set-Cookie']) throw new Error('only workbench.html may redeem a launch nonce');
+const firstRedeem = await redeem(nonceA);
+const { cookie: launchCookie, session: sessionA } = sessionOf(firstRedeem);
+if (firstRedeem.statusCode !== 200 || !sessionA) throw new Error(`workbench launch did not mint the session cookie: ${launchCookie}`);
+if (sessionA === token || sessionA === nonceA) throw new Error('the session cookie must be a fresh server-side id');
+if (!/HttpOnly/.test(launchCookie) || !/SameSite=Strict/.test(launchCookie) || !/Path=\/paper-translator(;|$)/.test(launchCookie) || !/Max-Age=43200/.test(launchCookie)) throw new Error(`session cookie attributes are wrong: ${launchCookie}`);
+if (/Secure/.test(launchCookie)) throw new Error('an http listener must not mark the cookie Secure');
+const secondRedeem = await redeem(nonceA);
+if (secondRedeem.statusCode !== 200 || secondRedeem.headers['Set-Cookie']) throw new Error('a launch nonce must be redeemable only once');
+const forgedRedeem = await redeem('A'.repeat(32));
+if (forgedRedeem.headers['Set-Cookie']) throw new Error('an unknown launch nonce must not mint a cookie');
+const tokenRedeem = await call('GET', `/paper-translator/assets/workbench.html?token=${encodeURIComponent(token)}`);
+if (tokenRedeem.headers['Set-Cookie']) throw new Error('the plugin token must no longer mint a workbench cookie');
+
+// Session cookie: API access for this listener port and same-origin only, and
+// it cannot mint further launches.
+const sessionCookie = `other=1; pt_wb_54127=${sessionA}`;
+if (authFor('/paper-translator/api/health', { cookie: sessionCookie }) !== 'anonymous') throw new Error('the workbench session cookie must pass the carrier');
+if (authFor('/paper-translator/api/health', { host: '127.0.0.1:9999', cookie: sessionCookie }) !== 'required') throw new Error('the session cookie is scoped to its listener port');
+// Another local port is `same-site`: the cookie alone must not pass the DSH
+// carrier there (the handler-level loopback heuristic only serves old carriers).
+if (authFor('/paper-translator/api/health', { cookie: sessionCookie, 'sec-fetch-site': 'same-site' }) !== 'required') throw new Error('the session cookie must not authenticate requests from another local port');
+if (authFor('/paper-translator/api/workbench/launch', { cookie: sessionCookie }, 'POST') !== 'required') throw new Error('a workbench session must not pass the carrier for launch minting');
+const cookieApi = await call('GET', '/paper-translator/api/library', null, { cookie: sessionCookie });
+if (cookieApi.statusCode !== 200) throw new Error(`the session cookie must authenticate API requests, got ${cookieApi.statusCode}`);
+for (const site of ['same-site', 'cross-site']) {
+  const labeled = await call('GET', '/paper-translator/api/library', null, { cookie: sessionCookie, 'sec-fetch-site': site, host: 'localhost.example:54127' });
+  if (labeled.statusCode !== 401 && labeled.statusCode !== 403) throw new Error(`a ${site} request must not authenticate with the session cookie at the handler, got ${labeled.statusCode}`);
+}
+const cookieFile = await call('GET', '/paper-translator/api/file?job=paper-missing&name=translated.html', null, { cookie: sessionCookie });
+if (cookieFile.statusCode === 401 || cookieFile.statusCode === 403) throw new Error(`the session cookie must authenticate file previews, got ${cookieFile.statusCode}`);
+const cookieLaunch = await call('POST', '/paper-translator/api/workbench/launch', '{}', { cookie: sessionCookie });
+if (cookieLaunch.statusCode !== 401) throw new Error(`a workbench session must not mint launches, got ${cookieLaunch.statusCode}`);
+const wrongCookieApi = await call('GET', '/paper-translator/api/library', null, { cookie: `pt_wb_54127=${'B'.repeat(32)}` });
+if (wrongCookieApi.statusCode !== 401) throw new Error(`an unknown session cookie must be refused, got ${wrongCookieApi.statusCode}`);
+const tokenAsCookie = await call('GET', '/paper-translator/api/library', null, { cookie: `pt_wb_54127=${token}` });
+if (tokenAsCookie.statusCode !== 401) throw new Error(`the plugin token must not work as a session cookie, got ${tokenAsCookie.statusCode}`);
+
+// Expiry: a nonce older than 60 s and a session older than 12 h are refused.
+const realNow = Date.now;
+try {
+  const staleNonce = await mintLaunch();
+  const sessionB = sessionOf(await redeem(await mintLaunch())).session;
+  if (!sessionB) throw new Error('second session was not minted');
+  Date.now = () => realNow() + 61 * 1000;
+  const staleRedeem = await redeem(staleNonce);
+  if (staleRedeem.headers['Set-Cookie']) throw new Error('an expired launch nonce must not mint a cookie');
+  Date.now = () => realNow() + 12 * 60 * 60 * 1000 + 1000;
+  const staleSession = await call('GET', '/paper-translator/api/library', null, { cookie: `pt_wb_54127=${sessionB}` });
+  if (staleSession.statusCode !== 401) throw new Error(`an expired workbench session must be refused, got ${staleSession.statusCode}`);
+} finally {
+  Date.now = realNow;
+}
+
+// https listener: the session cookie is Secure.
+webServerFacts.protocol = 'https:';
+const secureCookie = sessionOf(await redeem(await mintLaunch())).cookie;
+webServerFacts.protocol = 'http:';
+if (!/; Secure/.test(secureCookie)) throw new Error(`an https listener must mark the session cookie Secure: ${secureCookie}`);
+
+const crossSitePeer = await call('GET', '/paper-translator/api/health', null, { 'sec-fetch-site': 'cross-site' }, peer);
+if (crossSitePeer.statusCode !== 403) throw new Error(`cross-site requests stay refused even with a Peer, got ${crossSitePeer.statusCode}`);
+webServerFacts.origin = '';
+console.log('DSH 0.4 carrier auth contract ok');
 
 // Static assets: the reader.html entry point must never be served from a
 // stale (up to 24h) browser cache after a plugin reload; other static assets
@@ -349,7 +558,7 @@ if (!healthJson.ok || !healthJson.workspace) throw new Error('health payload mal
 if (healthJson.stageReasoning?.inlineRepair !== 'low') throw new Error('health misses the inline-stage reasoning budget');
 if (healthJson.usageAccounting !== true) throw new Error('health does not advertise usage accounting');
 if (healthJson.batchApi !== true) throw new Error('health does not advertise the batch API');
-if (healthJson.version !== '1.14.2') throw new Error(`health plugin version is ${healthJson.version}, expected 1.14.2`);
+if (healthJson.version !== '1.14.3') throw new Error(`health plugin version is ${healthJson.version}, expected 1.14.3`);
 if (healthJson.codegen !== 'v1.25.1-inspector-stale-selection') throw new Error(`health codegen is ${healthJson.codegen}`);
 // PT-16: Model settings surface is advertised and the settings file is state only.
 if (healthJson.modelsApi?.version !== 1 || healthJson.modelsApi?.configurable !== true || typeof healthJson.modelsApi?.apiKeys !== 'object') {
@@ -3454,6 +3663,36 @@ await fsp.writeFile(path.join(readerFixtureDir, 'assets', 'manifest.json'), JSON
 
 // WORKBENCH-UX-03: health.defaults must be sourced from the plugin config (not
 // hardcoded). A second apply with a custom config proves the mapping end to end.
+// Like a real plugin reload, the first instance's effects are disposed first.
+const firstRoute = route;
+// Positive control immediately before dispose, on the old instance: a fresh
+// session works and a fresh pending nonce is redeemable (proved on a sibling
+// nonce, since redeeming consumes it).
+webServerFacts.origin = 'http://127.0.0.1:54127';
+const reloadProbe = {
+  token,
+  session: sessionOf(await redeem(await mintLaunch({}, { route: firstRoute }), 'GET', firstRoute)).session,
+  pendingNonce: await mintLaunch({}, { route: firstRoute }),
+};
+const siblingNonce = await mintLaunch({}, { route: firstRoute });
+webServerFacts.origin = '';
+if (!reloadProbe.session) throw new Error('reload probe: no session minted before dispose');
+if (!sessionOf(await redeem(siblingNonce, 'GET', firstRoute)).session) throw new Error('reload probe: a fresh nonce must be redeemable before dispose');
+const beforeDispose = await callOn(firstRoute, 'GET', '/paper-translator/api/library', { cookie: `pt_wb_54127=${reloadProbe.session}` });
+if (beforeDispose.statusCode !== 200) throw new Error(`reload probe: the session must be valid right before dispose, got ${beforeDispose.statusCode}`);
+const disposeErrors = [];
+for (const disposer of effects.splice(0)) {
+  try {
+    if (typeof disposer === 'function') await disposer();
+  } catch (error) {
+    disposeErrors.push(error);
+  }
+}
+if (disposeErrors.length) throw new Error(`plugin dispose threw: ${disposeErrors.map((error) => error?.message ?? error).join('; ')}`);
+// Same old route, same instant: dispose itself revoked the session and nonce.
+const afterDispose = await callOn(firstRoute, 'GET', '/paper-translator/api/library', { cookie: `pt_wb_54127=${reloadProbe.session}` });
+if (afterDispose.statusCode !== 401) throw new Error(`a disposed instance must revoke workbench sessions, got ${afterDispose.statusCode}`);
+if ((await redeem(reloadProbe.pendingNonce, 'GET', firstRoute)).headers['Set-Cookie']) throw new Error('a disposed instance must revoke pending launch nonces');
 module.apply(ctx, {
   workspaceDir: workspace,
   targetLang: 'ja',
@@ -3467,6 +3706,21 @@ const customHtml = tap('<html><head></head><body></body></html>');
 const customTokenMatch = customHtml.match(/__DSH_PAPER_TRANSLATOR_TOKEN__=([^;]+);/);
 if (!customTokenMatch) throw new Error('the config-sourced plugin instance did not inject a token');
 const customToken = JSON.parse(customTokenMatch[1]);
+// Reload rotation: a fresh token, and nothing minted by the previous instance
+// (token, workbench session, pending launch nonce) is accepted any more.
+{
+  const probe = reloadProbe;
+  if (customToken === probe.token) throw new Error('the plugin token must rotate on every apply (reload)');
+  const oldToken = await call('GET', '/paper-translator/api/health', null, { 'x-paper-translator-token': probe.token });
+  if (oldToken.statusCode !== 401) throw new Error(`the previous instance token must be refused after reload, got ${oldToken.statusCode}`);
+  const oldSession = await call('GET', '/paper-translator/api/library', null, { cookie: `pt_wb_54127=${probe.session}` });
+  if (oldSession.statusCode !== 401) throw new Error(`a workbench session must not survive a reload, got ${oldSession.statusCode}`);
+  const oldNonce = await call('GET', `/paper-translator/assets/workbench.html?launch=${probe.pendingNonce}`);
+  if (oldNonce.headers['Set-Cookie']) throw new Error('a launch nonce must not survive a reload');
+  const peerAfterReload = await call('GET', '/paper-translator/api/health', null, {}, { id: 'carrier-peer' });
+  if (peerAfterReload.statusCode !== 200) throw new Error(`the Harness Peer path must keep working after reload, got ${peerAfterReload.statusCode}`);
+  console.log('reload rotation ok: token rotated, sessions/nonces revoked, Peer path intact');
+}
 const customHealth = await call('GET', '/paper-translator/api/health', null, { 'x-paper-translator-token': customToken });
 if (customHealth.statusCode !== 200) throw new Error(`config-sourced health failed: ${customHealth.statusCode}`);
 const customDefaults = JSON.parse(customHealth.body()).defaults;

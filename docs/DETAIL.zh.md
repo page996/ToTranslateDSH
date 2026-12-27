@@ -471,13 +471,20 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
 
 ## HTTP API 一览
 
-所有路由都在 `/paper-translator/api/` 下。同源浏览器请求依次由 DSH 会话 cookie、进程内 token、同源
-loopback 回退认证；跨站请求返回 403，缺少认证返回 401。`[ev:]`/`[[…]]` 标记与注入的上下文块见
+所有路由都在 `/paper-translator/api/` 下。自 1.14.3 起，路由声明 DSH 0.4 的 `WebRoute.auth` 策略：
+Harness 内页面（Web 与 Desktop 的 `dsh-app://` 外壳）由 DSH carrier 准入的 Peer 认证，不再依赖页面
+token 或 loopback 启发式，DSH 升级后不再复发。系统浏览器中的独立工作台每次点击都通过
+`POST /api/workbench/launch`（仅接受 Peer、token 请求头或旧 carrier 的 `connection.admit`，不接受工作台
+cookie 或 query token）获取带一次性、60 秒 `launch` nonce 的地址；
+请求 `workbench.html` 时兑换为 HttpOnly、`SameSite=Strict` 的会话 cookie（12 小时，插件重载即吊销）。
+`/api/health` 不再返回任何 token。`?token=` 是独立的只读文件链接凭据，只在 `GET/HEAD /api/file` 与
+`/api/library/documents/<id>/file` 上有效。API token 在每次插件重载时轮换（已打开的工作台会提示从
+Harness 插件重新打开）。跨站请求返回 403，缺少认证返回 401。`[ev:]`/`[[…]]` 标记与注入的上下文块见
 [引用与上下文标记](#引用与上下文标记)。
 
 | 领域 | 端点 |
 |---|---|
-| health | `GET /api/health` —— `version`（插件版本，当前 `1.14.2`）、`codegen`（宿主持久化重载探针，当前 `v1.25.0-toc-purge-ui-sync`）、`origin`、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`fileMemory`、`fileMemoryLimit:100`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`fileMemoryApi`（路由/方法/上限/预览/上下文块/工具/产物 kind/继承方式）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
+| health | `GET /api/health` —— `version`（插件版本，当前 `1.14.3`）、`codegen`（宿主持久化重载探针，当前 `v1.25.0-toc-purge-ui-sync`）、`origin`、`workbenchLaunch`（`apiVersion:1`、`nonceTtlMs`、`sessionTtlMs`，不含 token）、`viewerState`、`activeView`、`workspaceApi`、`docsRoot`、`notesApi`（`version:2`、`docScoped`、`sessions`、`approval:'never'`、`agentPreset:'standard'`、`attachmentLimit:20`、`fileMemory`、`fileMemoryLimit:100`、`model`、`modelConfigurable`、`contextBudgets`、`turnTimeoutMinutes`）、`modelsApi`（`version:1`、`configurable`、`configFile`、`translation`、`notes`——不限制的预算打印 `0`——、`catalog:{available,providers,models}`、`apiKeys:{supported,providers}`、`noteModel:{configured,applied}`）、`fileMemoryApi`（路由/方法/上限/预览/上下文块/工具/产物 kind/继承方式）、`articleApi`、`graphApi`、`evidenceApi`、`fileGateway`、`sessionApi`、`notesSkills`、`defaults`、`equationRepairModes`、`qualityGate`、`glossaryApi`、`visionPipeline`、`stageReasoning`、`toolTimeoutMs` |
 | 模型设置 | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`；`PUT /api/models` body `{translation?,notes?}` → 同样的报告 + `changed`（400 带 `errors[]`）；`POST /api/models/reset`；`POST /api/models/api-key` body `{provider,apiKey}`；`DELETE /api/models/api-key?provider=` —— 见[模型设置与 API Key](#模型设置与-api-key) |
 | 技能（运行时存储） | `GET/POST /api/skills`；`GET/PATCH/DELETE /api/skills/<id>`；`POST /api/skills/preview`（`{mode, skill?, skills?}`，与真实注入相同的上下文构建器；全文、`budget.maxChars:0` = 无上限）；`POST /api/skills/restore` |
 | 输入 | `GET /api/pdfs`；`POST /api/upload?name=` |
@@ -922,8 +929,8 @@ npm run ci              # 以上全部
   并纠正规范标题，历史 notes 保留）。资产始终由 tag 指向的提交构建，绝不用分支 HEAD。见
   [RELEASES.md](RELEASES.md)。
 - **当前分发渠道是 GitHub Releases，不是 npm。** npm 发布暂不可用，因此每个 release 页面附带按平台命名的
-  可下载 tarball（例如 *dsh-paper-translator 1.14.2 (Windows)* 下的
-  `dsh-paper-translator-1.14.2-windows.tgz`）。release 标题和资产名都会注明平台；macOS 线在适配同一
+  可下载 tarball（例如 *dsh-paper-translator 1.14.3 (Windows)* 下的
+  `dsh-paper-translator-1.14.3-windows.tgz`）。release 标题和资产名都会注明平台；macOS 线在适配同一
   版本后以独立 `(macOS)` release 发布 `dsh-paper-translator-<版本>-macos.tgz`，本版本不提供 Linux
   构建。tarball 作为本地 DSH 包安装（`dsh plugin --profile <name> add <path-to-tgz>`，或插件页面的
   本地路径安装），然后重载 DSH。

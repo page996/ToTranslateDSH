@@ -7,8 +7,11 @@
  * / reader toggles are persisted through /api/viewer-state (the Host is the only
  * cross-browser-engine store).
  *
- * Security: same-origin cookie / loopback authentication only, no token in the
- * URL, no HTML from untrusted sources (all text is written with textContent).
+ * Security: the launch URL may carry a one-time, 60 s launch nonce
+ * (`?launch=`); the host redeems it for an HttpOnly workbench session cookie
+ * while serving this page, and this page removes it from the address bar
+ * immediately. The page never holds a credential itself (cookie only). No HTML
+ * from untrusted sources (all text is written with textContent).
  */
 (function () {
   'use strict';
@@ -16,6 +19,18 @@
   var API = '/paper-translator/api';
   var ASSETS = '/paper-translator/assets/';
   var params = new URLSearchParams(window.location.search);
+  // The nonce is already spent by the time this script runs; strip it (and
+  // any legacy `token`) so it never lands in history, links or child windows.
+  if (params.has('launch') || params.has('token')) {
+    params.delete('launch');
+    params.delete('token');
+    try {
+      var cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('launch');
+      cleanUrl.searchParams.delete('token');
+      window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    } catch (_) { /* history is a convenience only */ }
+  }
   // PT-07 §C3: the URL doc/job is only a fallback for old hosts that have no
   // active-view API; when the API is available the host active view is the only
   // authority (`state.docId` / `state.jobId` are mutable from that point on).

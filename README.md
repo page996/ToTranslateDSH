@@ -25,15 +25,15 @@ Repository: <https://github.com/page996/ToTranslateDSH> · License: MIT · Requi
 
 ## Install
 
-Current **Windows** release: **1.14.2**, built and published automatically from tag `v1.14.2` by
+Current **Windows** release: **1.14.3**, built and published automatically from tag `v1.14.3` by
 the [Windows release workflow](.github/workflows/release-windows.yml). macOS is released separately
-from the `macos-<version>` line: `dsh-paper-translator-1.14.2-macos.tgz` is produced after `main` is
-merged into `macos-1.14.2` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
+from the `macos-<version>` line: `dsh-paper-translator-1.14.3-macos.tgz` is produced after `main` is
+merged into `macos-1.14.3` (see [docs/RELEASES.md](docs/RELEASES.md)). There is no Linux build for
 this version.
 
 Distribution is currently through GitHub Releases while npm publishing is unavailable:
 
-1. Download `dsh-paper-translator-1.14.2-windows.tgz` from the
+1. Download `dsh-paper-translator-1.14.3-windows.tgz` from the
    [latest release](https://github.com/page996/ToTranslateDSH/releases/latest).
 2. Install it as a local DSH package, for example:
    ```bash
@@ -43,6 +43,14 @@ Distribution is currently through GitHub Releases while npm publishing is unavai
 3. Reload DSH.
 
 The package is named `@page996/dsh-paper-translator`; npm registry publishing is paused for now.
+
+**1.14.3** fixes the recurring "missing or invalid paper-translator authentication" error in the Harness
+page and the "could not resolve the local service origin" error of the workbench window. The plugin now
+uses the documented DSH 0.4 route admission (carrier Peer), and the system-browser workbench is opened
+with a one-time launch nonce exchanged for an HttpOnly session cookie; the API token never appears in a
+URL or in `/api/health` (file links carry only a separate read-only file token that rotates on reload).
+After a plugin reload, reopen an already open workbench from the Harness plugin.
+See [HTTP API surface](docs/DETAIL.md#http-api-surface).
 
 ## Quick start (60 seconds)
 

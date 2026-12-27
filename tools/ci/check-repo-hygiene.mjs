@@ -46,6 +46,15 @@ const PATH_RULES = [
   { id: 'archive', pattern: /\.(?:tgz|tar|zip|7z)$/i, message: 'packed archive' },
   { id: 'log-file', pattern: /\.log$/i, message: 'log file' },
   { id: 'git-internals', pattern: /^\.git\//, message: 'Git internals' },
+  // Captured browser/host state (release audit 2026-12-28).
+  { id: 'tmp-file', pattern: /(^|\/)\.tmp-/, message: 'local scratch file' },
+  { id: 'env-file', pattern: /(^|\/)\.env(?:\.|$)/, message: 'environment file' },
+  { id: 'har-capture', pattern: /\.har$/i, message: 'HTTP archive capture' },
+  { id: 'cookie-file', pattern: /cookie/i, message: 'cookie store or capture' },
+  { id: 'browser-state', pattern: /(^|\/)(?:Local State|[^/]*\.ldb)$/i, message: 'browser profile state' },
+  { id: 'browser-profile', pattern: /(^|\/)\.(?:chrome|edge)[^/]*\//i, message: 'browser profile directory' },
+  { id: 'ipc-file', pattern: /(^|\/)ipc\.json$/i, message: 'local IPC credential file' },
+  { id: 'credentials-file', pattern: /(^|\/)credentials[^/]*\.json$/i, message: 'credentials file' },
 ];
 
 /* ----------------------------------------------------------------- content */
@@ -106,6 +115,31 @@ const CONTENT_RULES = [
     id: 'secret-private-key',
     pattern: /-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----/,
     message: 'private key block',
+  },
+  // Runtime credentials captured from a live Host/browser session: the plugin's
+  // per-instance API/file tokens and workbench launch nonces / session cookies
+  // (32 base64url chars), DSH cookie credentials, and model-provider keys. Code
+  // may name these credentials, never hold values.
+  {
+    id: 'secret-plugin-token-url',
+    pattern: /[?&](?:token|launch)=[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])/,
+    message: 'captured plugin token or launch nonce in a URL',
+  },
+  {
+    id: 'secret-plugin-token-literal',
+    pattern: /(?:__DSH_PAPER_TRANSLATOR_(?:FILE_)?TOKEN__|x-paper-translator-token|pt_(?:auth|wb)_\d+)['"]?\s*[:=]\s*['"]?[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])/,
+    message: 'captured plugin token or workbench session value',
+  },
+  {
+    id: 'secret-dsh-cookie',
+    pattern: /dsh-auth-[A-Za-z0-9_-]+=[A-Za-z0-9._~%-]{16,}/,
+    message: 'captured DSH authentication cookie',
+  },
+  {
+    id: 'secret-provider-key',
+    // Covers plain `sk-<32+>` and segmented keys (`sk-proj-…`, `sk-ant-api03-…`).
+    pattern: /\bsk-(?:[A-Za-z0-9]+-){0,3}[A-Za-z0-9_-]{32,}/,
+    message: 'model provider API key',
   },
 ];
 

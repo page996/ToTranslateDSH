@@ -572,6 +572,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         windowOpened: '已打开独立工作台窗口',
         windowFallback: '弹窗被拦截，已在页面内打开（回退）',
         windowUnavailable: '无法确定本地服务地址，已回退到页面内视窗',
+        windowLaunchFailed: '无法打开工作台窗口（启动凭证申请失败），已保留页面内视窗',
         legacyViewer: '论文视窗',
         sidebar: '侧栏',
         sidebarResize: '拖动调整宽度，双击恢复默认',
@@ -855,6 +856,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         windowOpened: 'Opened the standalone workbench window.',
         windowFallback: 'Popup blocked; opened the in-page viewer instead.',
         windowUnavailable: 'Could not resolve the local service origin; used the in-page viewer.',
+        windowLaunchFailed: 'Could not open the workbench window (launch credential request failed); kept the in-page viewer.',
         legacyViewer: 'Paper viewer',
         sidebar: 'Sidebar',
         sidebarResize: 'Drag to resize · double-click to reset',
@@ -1392,6 +1394,12 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
       return { 'x-paper-translator-token': token(), ...(extra || {}) };
     }
 
+    // File-stream links (iframe/src/download) cannot send a header; they carry
+    // the separate file-link token, which the host accepts only on file routes.
+    function fileToken() {
+      return (typeof window !== 'undefined' && window.__DSH_PAPER_TRANSLATOR_FILE_TOKEN__) || '';
+    }
+
     async function request(path, options) {
       const opts = options || {};
       const headers = authHeaders(opts.headers);
@@ -1426,7 +1434,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
 
     function fileUrl(jobId, name, download) {
       const query = new URLSearchParams({ job: jobId, name });
-      if (token()) query.set('token', token());
+      if (fileToken()) query.set('token', fileToken());
       if (download) query.set('download', '1');
       return BASE + 'api/file?' + query.toString();
     }
@@ -1435,7 +1443,7 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
     function libraryFileUrl(docId, download) {
       const query = new URLSearchParams();
       if (download) query.set('download', '1');
-      if (token()) query.set('token', token());
+      if (fileToken()) query.set('token', fileToken());
       const suffix = query.toString();
       return BASE + 'api/library/documents/' + encodeURIComponent(docId) + '/file' + (suffix ? '?' + suffix : '');
     }
@@ -5766,7 +5774,9 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
        * through setWindowOpenHandler -> shell.openExternal and always returns null
        * to JS, so a null return must never be retried or fallen back); web attempts
        * one popup and falls back to the in-page viewer only when it is blocked.
-       * Returns true when the window/tab was opened.
+       * Returns true when the launch was started (the one-time launch URL is
+       * minted asynchronously; a failure is reported by toast and leaves the
+       * in-page viewer in place), false when the web popup was blocked.
        */
       const openStandalone = useCallback((target) => {
         const spec = target || {};
@@ -5788,13 +5798,6 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
             if (job) openJob(job);
           }
         }
-        const healthNow = healthRef.current;
-        const origin = healthNow && typeof healthNow.origin === 'string' ? healthNow.origin : '';
-        if (!/^https?:\/\/[^/]+$/i.test(origin)) {
-          // The in-page viewer was already synced above; no second openDoc/openJob.
-          showToast(tRef.current('windowUnavailable'), 'err');
-          return false;
-        }
         const query = new URLSearchParams();
         if (targetDocId) query.set('doc', targetDocId);
         if (targetJobId) query.set('job', targetJobId);
@@ -5802,10 +5805,19 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         if (spec.notes) query.set('notes', '1');
         query.set('lang', lang);
         // PT-15: cache-busting asset generation for the workbench window (the
-        // static HTML itself is cached by the browser; the query token changes
-        // with each plugin generation).
-        query.set('v', '20261201-pt21');
-        const url = origin + BASE + 'assets/workbench.html?' + query.toString();
+        // static HTML itself is cached by the browser).
+        query.set('v', '20261228-pt22');
+        // A system-browser window carries no Harness cookie. Each click asks
+        // the host for a one-time, 60 s launch URL (`?launch=<nonce>`) that the
+        // host redeems for an HttpOnly workbench session cookie when the page
+        // loads; no long-lived token ever appears in a URL or in health.
+        const mintLaunchUrl = async () => {
+          const data = await request(BASE + 'api/workbench/launch', { method: 'POST', body: '{}' });
+          const target = new URL(String((data && data.url) || ''));
+          if (!/^https?:$/.test(target.protocol) || !target.searchParams.get('launch')) throw new Error('invalid launch URL');
+          for (const [name, value] of query.entries()) target.searchParams.set(name, value);
+          return target.toString();
+        };
         const key = targetDocId ? 'doc:' + targetDocId : targetJobId ? 'job:' + targetJobId : '';
         const saved = viewerStatesRef.current.get(key) || {};
         const toInt = (value, min, max, fallbackValue) => {
@@ -5833,26 +5845,56 @@ button.pt-badge:hover{background:var(--dsw-alias-bg-layer-2)}
         ].join(',');
         const windowName = 'pt-viewer-' + (targetDocId || targetJobId || 'empty');
         markAction();
+        const launchFailed = (error) => {
+          // The in-page viewer was already synced above; no second openDoc/openJob.
+          const detail = error && error.message ? ' (' + error.message + ')' : '';
+          showToast((error && error.status === 503 ? tRef.current('windowUnavailable') : tRef.current('windowLaunchFailed')) + detail, 'err');
+        };
         if (isDesktopShell()) {
           // DSH Desktop converts http(s) window.open into shell.openExternal and
-          // denies the popup, so JS always gets null here. One call only: never
-          // retry and never fall back in-page.
-          try { window.open(url); } catch { /* handled out of process */ }
-          lastWindowedKeyRef.current = key;
-          showToast(tRef.current('windowOpened'));
+          // denies the popup, so JS always gets null here (Electron applies no
+          // user-gesture popup blocker). One call only, after the launch URL is
+          // minted: never retry and never fall back in-page.
+          void mintLaunchUrl().then((url) => {
+            try { window.open(url); } catch { /* handled out of process */ }
+            lastWindowedKeyRef.current = key;
+            showToast(tRef.current('windowOpened'));
+          }, launchFailed);
           return true;
         }
+        // Web: open the popup synchronously inside the user gesture (popup
+        // blockers), then navigate it once the one-time launch URL is minted.
+        // A same-named workbench window that is already open is reused as is
+        // (empty URL = no navigation) and must never be closed on failure.
         let opened = null;
-        try { opened = window.open(url, windowName, features); } catch { opened = null; }
+        try { opened = window.open('', windowName, features); } catch { opened = null; }
         if (!opened) {
           // Web popup blocked: the in-page viewer already shows the target (it
           // was synced before window.open), so only report the failed popup.
           showToast(tRef.current('windowFallback'), 'err');
           return false;
         }
-        lastWindowedKeyRef.current = key;
-        try { opened.focus(); } catch { /* ignore */ }
-        showToast(tRef.current('windowOpened'));
+        const isBlankPopup = () => {
+          try { return !opened.closed && opened.location.href === 'about:blank'; } catch { return false; }
+        };
+        const freshPopup = isBlankPopup();
+        void mintLaunchUrl().then((url) => {
+          try {
+            if (opened.closed) throw new Error('window closed');
+            opened.location.replace(url);
+          } catch (error) {
+            launchFailed(error);
+            return;
+          }
+          try { opened.focus(); } catch { /* ignore */ }
+          lastWindowedKeyRef.current = key;
+          showToast(tRef.current('windowOpened'));
+        }, (error) => {
+          if (freshPopup && isBlankPopup()) {
+            try { opened.close(); } catch { /* ignore */ }
+          }
+          launchFailed(error);
+        });
         return true;
       }, [lang, markAction, openDoc, openJob, showToast]);
 

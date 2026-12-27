@@ -19,15 +19,15 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
 
 ## 安装
 
-当前 **Windows** 版：**1.14.2**，由 tag `v1.14.2` 触发
+当前 **Windows** 版：**1.14.3**，由 tag `v1.14.3` 触发
 [Windows 发布工作流](.github/workflows/release-windows.yml) 自动构建并发布。macOS 由独立的
-`macos-<版本>` 线发布：`main` 合入 `macos-1.14.2` 后产出 `dsh-paper-translator-1.14.2-macos.tgz`
+`macos-<版本>` 线发布：`main` 合入 `macos-1.14.3` 后产出 `dsh-paper-translator-1.14.3-macos.tgz`
 （见 [docs/RELEASES.md](docs/RELEASES.md)）。此版本没有 Linux 构建。
 
 目前通过 GitHub Releases 分发（npm 发布暂不可用）：
 
 1. 从[最新 Release](https://github.com/page996/ToTranslateDSH/releases/latest) 下载
-   `dsh-paper-translator-1.14.2-windows.tgz`。
+   `dsh-paper-translator-1.14.3-windows.tgz`。
 2. 作为本地 DSH 包安装，例如：
    ```bash
    dsh plugin --profile <name> add <path-to-tgz>
@@ -36,6 +36,12 @@ LaTeX 排版输出 PDF/HTML/Markdown，以及文档级随笔、宿主权威的�
 3. 重载 DSH。
 
 包名仍为 `@page996/dsh-paper-translator`；npm registry 发布暂时停用。
+
+**1.14.3** 修复 Harness 内页面反复出现的「missing or invalid paper-translator authentication」和工作台
+窗口「无法确定本地服务地址」两个问题：插件改用 DSH 0.4 文档化的路由准入（carrier Peer）；系统浏览器
+工作台用一次性 launch nonce 换取 HttpOnly 会话 cookie，API token 不再出现在 URL 和 `/api/health` 中
+（文件链接只带独立的只读文件 token，重载即轮换）。
+插件重载后，已打开的工作台需要从 Harness 插件重新打开。详见 [HTTP API 一览](docs/DETAIL.zh.md#http-api-一览)。
 
 ## 60 秒快速开始
 

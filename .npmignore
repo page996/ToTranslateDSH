@@ -10,6 +10,19 @@ python-env/
 *.log
 *.tgz
 pack.json
+.tmp-*
+.env
+.env.*
+*.har
+/cookies*
+*cookies.txt
+*cookie-jar*
+Local State
+*.ldb
+ipc.json
+credentials*.json
+.chrome*/
+.edge*/
 tests/
 .github/
 .git/

@@ -13,6 +13,22 @@ python-env/
 .dsh-paper-translator/
 tools-test-workspace/
 *.log
+.tmp-*
+
+# Captured credentials / browser state (never commit; release audit 2026-12-28)
+.env
+.env.*
+!.env.example
+*.har
+/cookies*
+*cookies.txt
+*cookie-jar*
+Local State
+*.ldb
+ipc.json
+credentials*.json
+.chrome*/
+.edge*/
 
 # Build output
 dist/

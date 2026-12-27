@@ -572,14 +572,23 @@ sidebar.panellist ──opens──▶ main slot       tool: paper_translate
 
 ## HTTP API surface
 
-All routes are under `/paper-translator/api/`. Same-origin browser requests are authenticated by the
-DSH session cookie, then the per-process token, then a same-origin loopback fallback; cross-site
-requests get 403 and missing auth 401. The `[ev:]`/`[[…]]` markers and injected context blocks are
-described in [Reference and context markers](#reference-and-context-markers).
+All routes are under `/paper-translator/api/`. Since 1.14.3 the route declares a DSH 0.4
+`WebRoute.auth` policy: Harness pages (Web and the Desktop `dsh-app://` shell) are authenticated by the
+Peer the DSH carrier admits, so no page token or loopback heuristic is needed and the fix survives DSH
+upgrades. The standalone system-browser workbench is opened per click through
+`POST /api/workbench/launch` (Peer, token header or an older carrier's `connection.admit` only; never
+the workbench cookie or a query token), which returns a URL with a one-time, 60 s
+`launch` nonce; serving `workbench.html` redeems it for an HttpOnly, `SameSite=Strict` session cookie
+(12 h, revoked on plugin reload). `/api/health` never carries a token. `?token=` is a separate,
+read-only file-link secret accepted only on `GET/HEAD /api/file` and
+`/api/library/documents/<id>/file`. The API token rotates on every plugin reload (an open workbench
+then asks to be reopened from the Harness plugin). Cross-site requests get 403 and missing auth 401.
+The `[ev:]`/`[[…]]` markers and injected context blocks are described in
+[Reference and context markers](#reference-and-context-markers).
 
 | Area | Endpoints |
 |---|---|
-| health | `GET /api/health` — `version` (plugin version, currently `1.14.2`), `codegen` (host reload probe, currently `v1.25.0-toc-purge-ui-sync`), `origin`, `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
+| health | `GET /api/health` — `version` (plugin version, currently `1.14.3`), `codegen` (host reload probe, currently `v1.25.0-toc-purge-ui-sync`), `origin`, `workbenchLaunch` (`apiVersion:1`, `nonceTtlMs`, `sessionTtlMs`; no token), `viewerState`, `activeView`, `workspaceApi`, `docsRoot`, `notesApi` (`version:2`, `docScoped`, `sessions`, `approval:'never'`, `agentPreset:'standard'`, `attachmentLimit:20`, `fileMemory`, `fileMemoryLimit:100`, `model`, `modelConfigurable`, `contextBudgets`, `turnTimeoutMinutes`), `modelsApi` (`version:1`, `configurable`, `configFile`, `translation`, `notes` — unlimited budgets print `0` —, `catalog:{available,providers,models}`, `apiKeys:{supported,providers}`, `noteModel:{configured,applied}`), `fileMemoryApi` (route/methods/limit/preview/context/tools/artifact kind/inheritance), `articleApi`, `graphApi`, `evidenceApi`, `fileGateway`, `sessionApi`, `notesSkills`, `defaults`, `equationRepairModes`, `qualityGate`, `glossaryApi`, `visionPipeline`, `stageReasoning`, `toolTimeoutMs` |
 | model settings | `GET /api/models` → `{ok,version:1,settings,effective,catalog,providers,limits,reasoningEfforts,presets}`; `PUT /api/models` body `{translation?,notes?}` → same report + `changed` (400 with `errors[]`); `POST /api/models/reset`; `POST /api/models/api-key` body `{provider,apiKey}`; `DELETE /api/models/api-key?provider=` — see [Model settings and API keys](#model-settings-and-api-keys) |
 | skills (runtime store) | `GET/POST /api/skills`; `GET/PATCH/DELETE /api/skills/<id>`; `POST /api/skills/preview` (`{mode, skill?, skills?}`, same context builder as real injection; full text, `budget.maxChars:0` = unlimited); `POST /api/skills/restore` |
 | inputs | `GET /api/pdfs`; `POST /api/upload?name=` |
@@ -1140,7 +1149,7 @@ npm run ci              # all of the above
   always built from the tag commit, never from a branch HEAD. See [RELEASES.md](RELEASES.md).
 - **Current distribution is GitHub Releases, not npm.** npm publishing is paused, so each release page
   carries a platform-labelled downloadable tarball (for example
-  `dsh-paper-translator-1.14.2-windows.tgz` under *dsh-paper-translator 1.14.2 (Windows)*). Release
+  `dsh-paper-translator-1.14.3-windows.tgz` under *dsh-paper-translator 1.14.3 (Windows)*). Release
   titles and asset names always name the platform; the macOS line publishes
   `dsh-paper-translator-<version>-macos.tgz` as a separate `(macOS)` release after it adapts the same
   version, and no Linux build is published for this version. Install the tarball as a local DSH package

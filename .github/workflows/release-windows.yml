@@ -169,11 +169,14 @@ jobs:
           set -euo pipefail
           npm pack --dry-run --json > pack.json
           node tools/ci/check-pack-contents.mjs pack.json
-          rm -f pack.json
           npm pack
           asset="dsh-paper-translator-${RELEASE_VERSION}-windows.tgz"
           mv ./*.tgz "${asset}"
           test -s "${asset}"
+          # Scan the real archive (file list + captured-credential content)
+          # before anything is uploaded.
+          node tools/ci/check-pack-contents.mjs pack.json --tarball "${asset}"
+          rm -f pack.json
           sha256sum "${asset}" | tee "${asset}.sha256"
           echo "RELEASE_ASSET=${asset}" >> "$GITHUB_ENV"
           ls -la "${asset}"
