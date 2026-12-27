@@ -639,13 +639,18 @@ assert.equal(ui.modelsLocalized(null, 'en'), '');
   assert.deepEqual(plain(missing.catalogProviders), []);
   assert.deepEqual(plain(missing.limits.batchChars), { min: 0, max: 1000000, step: 100 });
   assert.equal(ui.modelsViewModel({ unavailable: true, message: 'HTTP 404' }).message, 'HTTP 404');
-  // A present-but-unavailable Host catalog (no live catalog service) degrades
-  // with the Host-provided reason instead of showing empty dropdowns.
+  // A present-but-unavailable Host catalog (neither modelController.catalog()
+  // nor the legacy sessionController.modelCatalog() is live) degrades with the
+  // Host-provided reason instead of showing empty dropdowns.
   const catalogDown = ui.modelsViewModel({
-    catalog: { providers: [], unavailable: true, unavailableReason: 'sessionController.modelCatalog() is unavailable' },
+    catalog: {
+      providers: [],
+      unavailable: true,
+      unavailableReason: 'modelController.catalog() / sessionController.modelCatalog() is unavailable',
+    },
   });
   assert.equal(catalogDown.unavailable, true);
-  assert.equal(catalogDown.message, 'sessionController.modelCatalog() is unavailable');
+  assert.equal(catalogDown.message, 'modelController.catalog() / sessionController.modelCatalog() is unavailable');
   assert.equal(ui.modelsViewModel(SAMPLE_DATA).unavailable, false);
   assert.deepEqual(plain(ui.modelsViewModel(SAMPLE_DATA).catalogProviders.map((provider) => provider.id)),
     ['opencode', 'other']);

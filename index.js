@@ -2379,13 +2379,11 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   /**
-   * Authenticate a same-origin browser request. Prefer the DSH browser session
-   * cookie through `ctx.connection.admit(req)`; fall back to the per-process
-   * token; finally accept a browser-labeled same-origin request whose Host is
-   * loopback. The last arm makes the panel work on a page that was already open
-   * when this plugin was installed (no token/refresh required) without opening
-   * the API to cross-site requests: `Sec-Fetch-Site` is browser-controlled and
-   * cross-site attempts are rejected by `checkOrigin`.
+   * Authenticate a request that reached this plugin. The DSH carrier admits an
+   * `auth: 'required'` route before invoking the handler and passes the admitted
+   * Peer; an owner Peer is sufficient. Older carriers and direct test
+   * invocations fall back to `ctx.connection.admit(req)`, then the per-process
+   * token, then a browser-labeled same-origin loopback request.
    */
   function isAuthenticated(req) {
     try {
@@ -2726,10 +2724,42 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   /**
+   * Resolve the Host's Office-to-PDF provider. DSH 0.3.x exposes `officeKit`
+   * (the service the `office` skill/document tools use) with
+   * `convert(OfficeKitRequest, signal)`; older compositions may expose the same
+   * `convert` method under the legacy `officeToPdf` name. Returns null when
+   * neither service is available.
+   */
+  function officeConverter() {
+    let lastFailure = null;
+    for (const name of ['officeKit', 'officeToPdf']) {
+      try {
+        const service = ctx.get(name);
+        if (service && typeof service.convert === 'function') return service;
+      } catch (error) {
+        // A failing lookup must not mask the other service name; remember the
+        // last failure so the 503 path can log why no converter was found.
+        lastFailure = { name, error };
+      }
+    }
+    if (lastFailure) {
+      log(`office preview: lookup of ${lastFailure.name} failed: ${lastFailure.error?.message ?? lastFailure.error}`);
+    }
+    return null;
+  }
+
+  /** Error raised by OfficeKitSource.read when the document exceeds maxBytes. */
+  function officeLimitError(actualBytes, limitBytes) {
+    const error = new Error(`Office document is larger than the converter limit (${formatBytes(actualBytes)} > ${formatBytes(limitBytes)})`);
+    error.status = 413;
+    return error;
+  }
+
+  /**
    * Word/Office preview: convert the workspace file to PDF through the Host's
-   * officeToPdf provider and cache the result under `<doc>/output/preview/`.
-   * The provider is optional; when absent the route fails with a clear 503 so the
-   * window can fall back to download.
+   * `officeKit` provider (legacy `officeToPdf` fallback) and cache the result
+   * under `<doc>/output/preview/`. The provider is optional; when absent the
+   * route fails with a clear 503 so the window can fall back to download.
    */
   async function serveWorkspacePreview(req, res, url, documentId) {
     const relative = url.searchParams.get('path') ?? '';
@@ -2750,21 +2780,34 @@ export function apply(ctx, rawConfig = {}) {
     if (cached && cached.isFile()) {
       return servePdfFile(req, res, cachePath, cached.size);
     }
-    const office = ctx.get('officeToPdf');
-    if (!office || typeof office.convert !== 'function') {
+    const office = officeConverter();
+    if (!office) {
       return sendError(res, 503, 'Office preview is unavailable in this Harness composition; download the file instead');
     }
     let pdf;
     try {
       const bytes = await fsp.readFile(info.absolute);
+      // OfficeKitSource.version is a string; workspace.statFile() already
+      // returns an ISO string, and String() keeps a numeric mtime safe too.
+      const version = String(info.mtime);
+      const payload = new Uint8Array(bytes);
       const result = await office.convert({
         extension: info.ext.slice(1),
         priority: 'foreground',
         source: {
           key: info.path,
-          version: info.mtime,
-          bytes: bytes.length,
-          read: async () => ({ bytes: new Uint8Array(bytes), version: info.mtime }),
+          version,
+          bytes: payload.length,
+          // OfficeKitRequest.read(signal, maxBytes); reject a bound smaller
+          // than the already-read document instead of silently over-serving it.
+          read: async (signal, maxBytes) => {
+            signal?.throwIfAborted?.();
+            if (Number.isFinite(maxBytes) && maxBytes >= 0 && payload.length > maxBytes) {
+              throw officeLimitError(payload.length, maxBytes);
+            }
+            // Fresh copy per read: a converter may transfer/detach the returned buffer.
+            return { bytes: new Uint8Array(payload), version };
+          },
         },
       }, new AbortController().signal);
       pdf = Buffer.isBuffer(result?.pdf) ? result.pdf : Buffer.from(result?.pdf ?? []);
@@ -2793,9 +2836,10 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   /**
-   * Convert a library source file (Office) to PDF through the Host provider.
-   * Returns a cached absolute PDF path; the caller streams it. The cache lives in
-   * the plugin state directory (not the document workspace) for source previews.
+   * Convert a library source file (Office) to PDF through the Host provider
+   * (`officeKit`, legacy `officeToPdf` fallback). Returns a cached absolute PDF
+   * path; the caller streams it. The cache lives in the plugin state directory
+   * (not the document workspace) for source previews.
    */
   async function convertLibraryOfficePreview(documentId) {
     const resolved = await library.getDocument(documentId);
@@ -2812,8 +2856,8 @@ export function apply(ctx, rawConfig = {}) {
       error.status = 400;
       throw error;
     }
-    const office = ctx.get('officeToPdf');
-    if (!office || typeof office.convert !== 'function') {
+    const office = officeConverter();
+    if (!office) {
       const error = new Error('Office preview is unavailable in this Harness composition; download the file instead');
       error.status = 503;
       throw error;
@@ -2839,14 +2883,23 @@ export function apply(ctx, rawConfig = {}) {
     const cached = await fsp.stat(cacheFile).catch(() => null);
     if (cached && cached.isFile()) return cacheFile;
     const bytes = await fsp.readFile(realSource);
+    const version = String(stat.mtimeMs);
+    const payload = new Uint8Array(bytes);
     const result = await office.convert({
       extension: ext.slice(1),
       priority: 'foreground',
       source: {
         key: resolved.document.path,
-        version: String(stat.mtimeMs),
-        bytes: bytes.length,
-        read: async () => ({ bytes: new Uint8Array(bytes), version: String(stat.mtimeMs) }),
+        version,
+        bytes: payload.length,
+        read: async (signal, maxBytes) => {
+          signal?.throwIfAborted?.();
+          if (Number.isFinite(maxBytes) && maxBytes >= 0 && payload.length > maxBytes) {
+            throw officeLimitError(payload.length, maxBytes);
+          }
+          // Fresh copy per read: a converter may transfer/detach the returned buffer.
+          return { bytes: new Uint8Array(payload), version };
+        },
       },
     }, new AbortController().signal);
     const pdf = Buffer.isBuffer(result?.pdf) ? result.pdf : Buffer.from(result?.pdf ?? []);
@@ -6596,5 +6649,3 @@ export function apply(ctx, rawConfig = {}) {
   void loadBatches();
   log(`ready: workspace=${workspaceRoot} jobs=${jobsRoot} katex=${KATEX_BASE} terms<=${maxTerms} equationRepair=${configuredEquationRepair} qaMode=${configuredQaMode} reasoning=${configuredReasoningEffort || 'adapter-default'}`);
 }
-
-

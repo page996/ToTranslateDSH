@@ -120,7 +120,11 @@ const EXPECTED_PRESETS = {
   },
 };
 
-/** The deployed `sessionController.modelCatalog()` shape (a test stub). */
+/**
+ * The Host model catalog shape (a test stub): DSH 0.3.0+ returns it from
+ * `modelController.catalog()`; pre-0.3.0 Hosts returned the same shape from
+ * `sessionController.modelCatalog()`.
+ */
 function dshCatalog() {
   return {
     default: { provider: 'alpha', model: 'alpha-pro', reasoningEffort: 'low' },
@@ -632,7 +636,7 @@ section('save: catalog unavailable refuses route settings and writes nothing');
 {
   const { settings, dir, logs } = makeSettings('save-no-catalog', {
     catalogProvider: async () => {
-      throw new Error('sessionController.modelCatalog() is unavailable');
+      throw new Error('modelController.catalog() is unavailable');
     },
   });
   let failure = null;
@@ -915,7 +919,7 @@ section('collectConfiguredProfiles: redacted settings first, sanitized config-ed
 }
 
 /* ------------------------------------------------------------- catalog cache */
-section('catalog: normalization from the deployed DSH shape and the 30 s cache');
+section('catalog: normalization from the Host catalog shape and the 30 s cache');
 {
   let calls = 0;
   let clock = 1000;
@@ -1014,6 +1018,95 @@ section('catalog: normalization from the deployed DSH shape and the 30 s cache')
   assert.deepEqual(health.catalog, { available: true, providers: 3, models: 4 });
 }
 
+/* ------------------------------------- 0.3.0 / legacy catalog service selection */
+section('catalog: modelController.catalog() preferred, sessionController.modelCatalog() fallback');
+{
+  const calls = [];
+  const bothCtx = {
+    get(name) {
+      if (name === 'modelController') {
+        return {
+          catalog: async () => {
+            calls.push('modelController');
+            return dshCatalog();
+          },
+        };
+      }
+      if (name === 'sessionController') {
+        return {
+          modelCatalog: async () => {
+            calls.push('sessionController');
+            return dshCatalog();
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+
+  const modern = makeSettings('catalog-model-controller', { ctx: bothCtx });
+  const modernCatalog = await modern.settings.catalog();
+  assert.equal(modernCatalog.unavailable, false);
+  assert.deepEqual(modernCatalog.defaultSelection, { provider: 'alpha', model: 'alpha-pro', reasoningEffort: 'low' });
+  assert.deepEqual(calls, ['modelController'], 'DSH 0.3.0 modelController.catalog() must win when both services exist');
+
+  // Route settings validate against that same 0.3.0 catalog.
+  const modernSave = makeSettings('catalog-model-controller-save', { ctx: bothCtx });
+  await modernSave.settings.save({ translation: { provider: 'alpha', model: 'alpha-lite' } });
+  assert.equal(modernSave.settings.get().translation.provider, 'alpha');
+  assert.equal(modernSave.settings.get().translation.model, 'alpha-lite');
+  assert.deepEqual(calls, ['modelController', 'modelController']);
+
+  // A modelController without catalog() falls back to the legacy method.
+  const partialCtx = {
+    get(name) {
+      if (name === 'modelController') return {};
+      if (name === 'sessionController') {
+        return {
+          modelCatalog: async () => {
+            calls.push('sessionController-fallback');
+            return dshCatalog();
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+  const partial = makeSettings('catalog-model-controller-partial', { ctx: partialCtx });
+  assert.equal((await partial.settings.catalog()).unavailable, false);
+  assert.deepEqual(calls.slice(-1), ['sessionController-fallback']);
+
+  // Pre-0.3.0 Hosts only expose sessionController.modelCatalog().
+  const legacyCalls = [];
+  const legacyCtx = {
+    get(name) {
+      if (name === 'sessionController') {
+        return {
+          modelCatalog: async () => {
+            legacyCalls.push('sessionController');
+            return dshCatalog();
+          },
+        };
+      }
+      return undefined;
+    },
+  };
+  const legacy = makeSettings('catalog-legacy-service', { ctx: legacyCtx });
+  const legacyCatalog = await legacy.settings.catalog();
+  assert.equal(legacyCatalog.unavailable, false);
+  assert.equal(legacyCatalog.providers.length, 3);
+  assert.deepEqual(legacyCalls, ['sessionController']);
+  await legacy.settings.save({ notes: { provider: 'beta', model: 'beta-1' } });
+  assert.equal(legacy.settings.get().notes.model, 'beta-1');
+
+  // Neither service: the reason names both APIs so the Models panel can explain it.
+  const none = makeSettings('catalog-no-service');
+  const noneCatalog = await none.settings.catalog();
+  assert.equal(noneCatalog.unavailable, true);
+  assert.equal(noneCatalog.unavailableReason, 'modelController.catalog() / sessionController.modelCatalog() is unavailable');
+  assert.deepEqual(noneCatalog.providers, []);
+}
+
 /* --------------------------------------------------------------- reset/save */
 section('reset: writes the defaults back and reports changed');
 {
@@ -1038,7 +1131,8 @@ section('collectModelReport: effective sources, provider apiKey status, safety')
 {
   const ctx = {
     get(name) {
-      if (name === 'sessionController') return { modelCatalog: async () => dshCatalog() };
+      // DSH 0.3.0+: the catalog comes from modelController.catalog().
+      if (name === 'modelController') return { catalog: async () => dshCatalog() };
       if (name === 'llm') {
         return {
           listConfigurableProviders: () => [
@@ -1140,6 +1234,7 @@ section('collectModelReport: effective sources, provider apiKey status, safety')
   // `settings` unavailable: configEditor rows are sanitized before use.
   const editorCtx = {
     get(name) {
+      // Legacy Host shape: collectModelReport must still work through the fallback.
       if (name === 'sessionController') return { modelCatalog: async () => dshCatalog() };
       if (name === 'llm') {
         return {
