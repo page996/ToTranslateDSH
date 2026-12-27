@@ -194,7 +194,7 @@ jobs:
           - Package: \`@page996/dsh-paper-translator@${RELEASE_VERSION}\`
           - Asset: \`${RELEASE_ASSET}\` (SHA-256 in \`${RELEASE_ASSET}.sha256\`)
           - Built from tag \`${RELEASE_TAG}\`: the asset is the tarball \`npm pack\` produced at that commit
-          - Requires DSH >= 0.2.2-rc.5
+          - Requires DSH >= 0.3.0-rc.2 and < 0.5.0-0
           - Platform support and evidence: https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/PLATFORMS.md
 
           ## Install
